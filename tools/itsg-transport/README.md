@@ -1,0 +1,50 @@
+# §302-Testdateipaare auf Hetzner
+
+Der Dienst signiert bestehende Testexporte, verschlüsselt sie für eine fest
+konfigurierte Annahmestelle und liefert je Nutzdatei eine passende .AUF im ZIP.
+Der Browser sendet lediglich Export-ID und das vorhandene Supabase-Zugriffstoken.
+Die Funktion manage-dta302 prüft Anmeldung und Geschäftsbereich und liest den
+gespeicherten Testexport. Der Dienst hat keinen Supabase-Service-Role-Key und
+versendet keine Dateien.
+
+## Dateien außerhalb des Repositories bereitstellen
+
+In einem separaten, nur für den Betriebsbenutzer zugänglichen Verzeichnis
+(zum Beispiel /var/lib/tariq-itsg, Verzeichnismodus 0700, Dateien 0600):
+
+- sender.p7c — ITSG-Zertifikatsantwort, binäres PKCS#7.
+- PRIVATE-KEY.encrypted.pem — der dazugehörige verschlüsselte private Schlüssel.
+- key-passphrase — eine Zeile mit dem Entsperrpasswort. Erst bei der
+  Inbetriebnahme über das Terminal anlegen. Die Datei ermöglicht den
+  unbeaufsichtigten Betrieb und muss entsprechend geschützt bleiben.
+- recipient.pem — das anhand der Kostenträgerdatei zugeordnete und geprüfte
+  öffentliche Empfängerzertifikat aus der ITSG-Annahmeliste.
+- transport.json — Felder senderIk, recipientIk (Entschlüsselungsstelle),
+  recipientPhysicalIk (physische Annahmestelle), recipientFingerprint
+  (bestätigter SHA-256-Zertifikatsfingerabdruck, 64 Hex-Zeichen ohne
+  Doppelpunkte), supabaseUrl und supabasePublishableKey.
+
+Vor Inbetriebnahme Empfänger-IK und physische Annahmestelle aus der gültigen
+Kostenträgerdatei prüfen. Das Empfängerzertifikat aus der offiziellen ITSG-Liste
+anhand der Entschlüsselungs-IK auswählen und Gültigkeit, Zertifizierungspfad
+und Sperrstatus prüfen. Der Dienst prüft den konfigurierten Fingerabdruck und das
+Gültigkeitsfenster, lädt und aktualisiert aber keine Annahme- oder Sperrliste.
+
+## Inbetriebnahme
+
+Das Image aus dem Repository mit
+`docker build -f tools/itsg-transport/Dockerfile -t tariq-itsg-transport .` bauen.
+Auf dem gemeinsamen Caddy-Netz starten, ohne Host-Port zu veröffentlichen.
+Den Dienst als Nicht-root-Benutzer mit Zugriff auf das Schlüsselverzeichnis
+betreiben und das Verzeichnis read-only nach /run/itsg mounten. In Caddy
+/api/itsg/test/* innerhalb des VPN-geschützten Fahrdienst-Blocks vor dem
+Frontend an tariq-itsg-transport:8080 weiterleiten.
+
+Das Frontend mit VITE_ITSG_TRANSPORT=1 bauen. Im Exportverlauf ist dann der
+zusätzliche Download verfügbar. Vor der Freigabe die Sperrseite von außen,
+Zugriff im VPN, eine abgewiesene Anfrage ohne Token und den Download eines
+autorisierten Testexports prüfen. Anschließend das Dateipaar nach Absprache
+mit der Annahmestelle separat einreichen.
+
+`node scripts/check-kks-transport.mjs` prüft die Dateierstellung mit
+synthetischen Zertifikaten und bytegenauer Wiederherstellung der Nutzdaten.

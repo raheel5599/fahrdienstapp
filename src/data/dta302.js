@@ -29,3 +29,21 @@ export function downloadDta302(result){
  const url=URL.createObjectURL(new Blob([dta302Archive(result)],{type:'application/zip'}));
  const link=document.createElement('a');link.href=url;link.download=`Kassenabrechnung_TEST_${result.id}.zip`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+
+export async function downloadItsgTestPair(id) {
+ const {data:{session}}=await supabase.auth.getSession();
+ if(!session?.access_token)throw Error('Für die ITSG-Dateierstellung bitte erneut anmelden.');
+ const response=await fetch('/api/itsg/test/'+encodeURIComponent(id),{
+  method:'POST',headers:{Authorization:'Bearer '+session.access_token},
+ });
+ if(!response.ok||!response.headers.get('Content-Type')?.startsWith('application/zip')){
+  const problem=await response.json().catch(()=>null);
+  throw Error(problem?.error||'Der ITSG-Dienst ist noch nicht erreichbar.');
+ }
+ const url=URL.createObjectURL(await response.blob());
+ const link=document.createElement('a');
+ link.href=url;
+ link.download=`Kassenabrechnung_ITSG_TEST_${id}.zip`;
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}

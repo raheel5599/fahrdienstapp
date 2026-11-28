@@ -2,7 +2,7 @@ import {downloadKksSample} from '../data/kksSample.js';
 import {aokPresetFor} from '../../supabase/functions/_shared/aokContracts.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {CheckCircle2,Download,FileWarning,RefreshCw,Save,ShieldCheck,X} from 'lucide-react';
-import {dta302Api,downloadDta302} from '../data/dta302.js';
+import {dta302Api,downloadDta302,downloadItsgTestPair} from '../data/dta302.js';
 import {berlinDate} from '../../supabase/functions/_shared/dta302.js';
 const emptyRoute={payerIk:'',recipientIk:'',tariff:'',source:'',verifiedOn:'',contractId:''};
 const euro=value=>value==null||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
@@ -32,6 +32,11 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
  async function repeat(id){setBusy(true);setError('');try{download(await api.download(id));}catch(e){setError(e.message)}finally{setBusy(false)}}
+ async function seal(id){
+  setBusy(true);setError('');setNotice('');
+  try{await downloadItsgTestPair(id);setNotice('Verschlüsseltes Testdateipaar heruntergeladen. Noch nicht versandt.');}
+  catch(e){setError(e.message)}finally{setBusy(false)}
+ }
  function field(key,value){setTarget(t=>({...t,metadata:{...t.metadata,[key]:value}}))}
  function addressField(side,key,value){setTarget(t=>({...t,metadata:{...t.metadata,[side]:{...t.metadata[side],[key]:value}}}))}
  const eligible=snapshot?.rows.filter(r=>!r.reason)||[];
@@ -39,7 +44,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   <div className="batch-heading"><div><p className="eyebrow">DATENAUSTAUSCH · §302</p><h2>Kassenabrechnung</h2></div><button className="secondary-button" disabled={busy||!insurerId} onClick={()=>refresh()}><RefreshCw size={17}/>Aktualisieren</button></div>
   <p>Vorhandene Kassenrechnungen prüfen und als elektronische Abrechnungsdateien vorbereiten. Rechnungsnummern, Tarifpositionen und Eigenanteile werden übernommen.</p>
   <div className="dta-stage-grid" aria-label="Stand des Datenaustauschs"><div><CheckCircle2/><b>Bestehende Abrechnung</b><small>Keine zweite Rechnung</small></div><div><FileWarning/><b>Testdateien vorbereiten</b><small>Pflichtangaben je Fahrt prüfen</small></div><div className="dta-pending"><ShieldCheck/><b>Echtversand ausstehend</b><small>Zertifikat · Auftragsdatei · Annahmestellentest</small></div></div>
-  <p className="billing-review-note">Aktuell Testbetrieb: Downloads sind unverschlüsselte Nutzdaten mit Testindikator 0 und lösen keine Zahlung aus. Verschlüsselung, Auftragsdatei und der tatsächliche Versand sind noch nicht eingerichtet. Die Belegprüfung bleibt im vorhandenen Reiter.</p>
+  {import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<p className="billing-review-note">Im Exportverlauf kannst du vorbereitete Testläufe als verschlüsseltes ITSG-Dateipaar mit Auftragsdatei herunterladen, sobald der ITSG-Dienst eingerichtet ist.</p>}
   <details className="dta-setup">
    <summary>Auftragsdatei lokal prüfen</summary>
    <p>Das Muster zeigt den Aufbau einer .AUF-Datei mit fiktiven Daten. Es dient der Formatprüfung und darf nicht eingereicht werden.</p>
@@ -62,7 +67,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    </article>)}</div>
    {!snapshot.rows.length&&<p>Keine Kassenabrechnungsfälle für diese Krankenkasse vorhanden.</p>}
    <div className="dta-export"><label><input type="checkbox" checked={confirmed} disabled={busy||!selected.length} onChange={e=>setConfirmed(e.target.checked)}/>Ich habe die Auswahl geprüft und möchte unverschlüsselte Testdateien herunterladen. Es erfolgt kein Versand.</label><button className="primary-button" disabled={busy||!confirmed||!selected.length||selected.length>100} onClick={exportFiles}><Download size={17}/>§302-Testexport erstellen</button></div>
-   <div className="dta-history"><h3>Exportverlauf</h3><p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button></div>):<p>Noch keine Testexporte erstellt.</p>}</div>
+   <div className="dta-history"><h3>Exportverlauf</h3><p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}</div>):<p>Noch keine Testexporte erstellt.</p>}</div>
   </>}
   {target&&<div className="modal-layer"><button className="modal-backdrop" disabled={busy} aria-label="Angaben schließen" onClick={()=>setTarget(null)}/><form role="dialog" aria-modal="true" aria-label="Zusatzangaben für Kassenabrechnung" className="modal-card compact-modal billing-check-modal dta-dialog" onSubmit={saveMetadata}>
    <div className="modal-head"><div><p className="eyebrow">§302 · ZUSATZANGABEN</p><h2>{target.patient}</h2></div><button type="button" className="icon-button" disabled={busy} aria-label="Schließen" onClick={()=>setTarget(null)}><X/></button></div>
