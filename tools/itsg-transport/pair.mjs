@@ -34,7 +34,7 @@ export function loadIdentity(directory, { senderIk, recipientIk, recipientPhysic
 
 export function createTestPair(file, identity, createdAt, sentAt = new Date()) {
   const { sender, recipient, key, passin, senderIk, recipientIk, recipientPhysicalIk } = identity;
-  const [, , from, to, , , , , , , , testIndicator] = file.text.split("'")[0].split('+');
+  const [, , from, to, , , , , testIndicator] = file.text.split("'")[0].split('+');
   if (file.mode !== 'test' || testIndicator !== '0' || from !== senderIk || to !== recipientIk ||
       !/^TSOL0\d{3}$/.test(file.physicalName)) {
     throw Error('Der Testexport passt nicht zur bestätigten Absender- und Empfängerzuordnung.');

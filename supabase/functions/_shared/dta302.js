@@ -193,8 +193,8 @@ function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {})
     la.push(numericSegment('BES', [number(r.gross), r.copay ? number(r.copay) : ''], [0, 1]));
     messages.push(...message('SLGA', index * 2 + 1, ga, version), ...message('SLLA', index * 2 + 2, la, version));
   });
-  // Standard EDIFACT UNB unused 0029/0031/0032 are retained pending receiver confirmation.
-  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, '', '', '', '0'), ...messages, segment('UNZ', String(rows.length * 2).padStart(6, '0'), ref)].join('');
+  // §302 TA1: Testindikator 0035 follows Anwendungsreferenz 0026 directly.
+  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, '0'), ...messages, segment('UNZ', String(rows.length * 2).padStart(6, '0'), ref)].join('');
   latin1(text);
   return {text, logicalName, physicalName: `TSOL0${String(reference % 1000).padStart(3, '0')}`, version, reference, mode: 'test', count: rows.length,
     grossCents: String(rows.reduce((s,r) => s+r.gross,0n)), copayCents: String(rows.reduce((s,r) => s+r.copay,0n)), payerCents: String(rows.reduce((s,r) => s+r.payer,0n)),

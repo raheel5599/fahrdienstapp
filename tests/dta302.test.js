@@ -8,7 +8,7 @@ const exportFile=c=>createDta302(c,options).files[0];
 test('TA21 file preserves issued invoice number, charge lines and paid copay',()=>{
  const result=exportFile(copy());assert.equal(result.version,21);assert.equal(result.physicalName,'TSOL0001');assert.equal(result.payerCents,'4709');
  assert.match(result.text,/REC\+RE-2026-001:0\+20261106\+1'/);assert.match(result.text,/EKT\+46:06001\+513052\+12,80\+2,96\+20261105'/);assert.match(result.text,/BES\+52,09\+5,00'/);
- assert.match(result.text,/GES\+00\+47,09\+52,09\+5,00'/);assert.match(result.text,/D\?'Angelo/);assert.match(result.text,/UNZ\+000002\+00001'/);assert.match(result.text,/UNB\+UNOC:3\+123456789\+999000111\+20261113:1130\+00001\+E\+SL345678S11\+\+\+\+0'/);
+ assert.match(result.text,/GES\+00\+47,09\+52,09\+5,00'/);assert.match(result.text,/D\?'Angelo/);assert.match(result.text,/UNZ\+000002\+00001'/);assert.match(result.text,/UNB\+UNOC:3\+123456789\+999000111\+20261113:1130\+00001\+E\+SL345678S11\+0'/);
  assert.equal(latin1(result.text).length,result.text.length);assert.deepEqual(inspectContext(copy(),'2026-11-13').rows.map(r=>r.reason),['']);
 });
 test('TA versions follow the Berlin creation date, not the service date',()=>{assert.equal(taVersion('2027-01-31'),21);assert.equal(taVersion('2027-02-01'),22);assert.equal(createDta302(copy(),{reference:1,createdAt:'2027-01-31T23:30:00Z'}).files[0].version,22);});

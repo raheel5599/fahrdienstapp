@@ -27,8 +27,8 @@ Rechnungsverfahren geklärt werden; der Export kürzt oder ersetzt sie nicht.
 Der Stand unterstützt ausschließlich Testindikator 0. Echt- und Erprobungsdateien werden
 auch serverseitig abgewiesen. Das ist eine fachliche Freigabegrenze, keine Versandfunktion.
 
-- Datenannahmestellentest vereinbaren; insbesondere die drei unbenutzten UNB-Felder
-  0029/0031/0032 anhand einer bestätigten Referenzdatei prüfen.
+- Datenannahmestellentest wiederholen. Der Testindikator steht im §302-UNB
+  direkt hinter der Anwendungsreferenz (TA1, Kapitel 5.4).
 - Tatsächliche Kostenträgerdateien laden/aktualisieren oder die hinterlegte Zuordnung
   anhand der offiziellen Datei prüfen. Ein automatischer KE-Dateiimport ist nicht enthalten.
 - ITSG-Zertifikat, Empfängerzertifikate, Verschlüsselung/Signatur und KKS-Auftragsdatei

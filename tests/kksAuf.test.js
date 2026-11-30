@@ -33,8 +33,10 @@ test('KKS order pairs with the existing test export and records exact sizes, rou
 });
 
 test('rejects live data, missing routing, plaintext envelopes and invalid transmission metadata', () => {
-  const live = text.replace("++++0'", "++++2'");
+  const live = text.replace("+0'", "+2'");
   assert.notEqual(live, text);
+  const misplaced = text.replace("+0'", "++++0'");
+  assert.throws(() => createKksTestAuf({...input, clearBytes: latin1(misplaced)}), /Testindikator 0/);
   assert.throws(() => createKksTestAuf({...input, clearBytes: latin1(live)}), /Testindikator 0/);
   assert.throws(() => createKksTestAuf({...input, securedBytes: input.clearBytes}), /PKCS#7/);
   for (const update of [{recipientPhysicalIk: ''}, {transferNumber: 1000},

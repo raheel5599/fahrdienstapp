@@ -43,7 +43,7 @@ export function createKksTestAuf({
     ? String.fromCharCode(...clearBytes.subarray(0, end)).split('+')
     : [];
   const [, syntax, senderIk, recipientIk, , , , logicalName] = fields;
-  if (fields.length !== 12 || fields[0] !== 'UNB' || syntax !== 'UNOC:3' || fields[11] !== '0') {
+  if (fields.length !== 9 || fields[0] !== 'UNB' || syntax !== 'UNOC:3' || fields[8] !== '0') {
     throw new Error('Nur §302-Nutzdateien mit Testindikator 0 werden unterstützt.');
   }
   const ik = /^[0-9]{9}$/;
