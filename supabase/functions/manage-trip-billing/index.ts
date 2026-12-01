@@ -185,7 +185,10 @@ Deno.serve(async(req)=>{
    const amount=cash(c.insurer_amount),desc=[c.billing_position?"Pos. "+c.billing_position:null,trip.trip_type,trip.service_date,trip.from_address+" → "+trip.to_address].filter(Boolean).join(" · ");
    let issuer;try{issuer=await loadIssuerSnapshot(db,unit.id)}catch(e){return out(409,{error:e.message})}
    const positions=c.tariff_breakdown?.length?invoiceTariffItems(c.tariff_breakdown,cash(c.own_share_amount),trip,null):[{trip_id:trip.id,description:desc,quantity:1,unit:"Fahrt",unit_gross:amount,vat_rate:0,net_total:amount,vat_total:0,gross_total:amount}];
-   const {data,error}=await db.rpc("issue_case_finance_invoice",{p_case:c.id,p_unit:unit.id,p_actor:user.id,p_expected_updated_at:c.updated_at||null,p_header:{payerName:insurer.name,customerName:[customer.first_name,customer.last_name].filter(Boolean).join(" "),customerAddress:[customer.street,[customer.postal_code,customer.city].filter(Boolean).join(" ")].filter(Boolean).join(", "),serviceDate:trip.service_date,issuerSnapshot:issuer},p_items:positions});
+   const invoiceArgs={p_case:c.id,p_unit:unit.id,p_actor:user.id,p_expected_updated_at:c.updated_at||null,p_header:{payerName:insurer.name,customerName:[customer.first_name,customer.last_name].filter(Boolean).join(" "),customerAddress:[customer.street,[customer.postal_code,customer.city].filter(Boolean).join(" ")].filter(Boolean).join(", "),serviceDate:trip.service_date,issuerSnapshot:issuer},p_items:positions};
+   const {data,error}=Object.hasOwn(body,"copayPaymentMethod")
+     ? await db.rpc("issue_case_invoice_with_copay",{...invoiceArgs,p_payment_method:body.copayPaymentMethod??null})
+     : await db.rpc("issue_case_finance_invoice",invoiceArgs);
    return error?out(409,{error:error.message}):out(200,data);
  }
  return out(400,{error:"Unbekannte Aktion."});
