@@ -26,8 +26,8 @@ export function sumupSolo({ apiKey, merchantCode, affiliateKey, appId, fetchImpl
       if (!/^rdr_[a-z0-9]+$/i.test(readerId ?? '') || !Number.isSafeInteger(amountCents) || amountCents <= 0) {
         throw Error('Solo-Terminal und Zahlungsbetrag prüfen.');
       }
-      const callback = new URL(returnUrl);
-      if (callback.protocol !== 'https:' || callback.username || callback.password || callback.hash) {
+      const callback = returnUrl ? new URL(returnUrl) : null;
+      if (callback && (callback.protocol !== 'https:' || callback.username || callback.password || callback.hash)) {
         throw Error('SumUp-Rückmeldeziel muss eine HTTPS-Adresse sein.');
       }
       const result = await request(`/v0.1/merchants/${merchantCode}/readers/${readerId}/checkout`, {
@@ -35,7 +35,7 @@ export function sumupSolo({ apiKey, merchantCode, affiliateKey, appId, fetchImpl
         body: JSON.stringify({
           total_amount: { currency: 'EUR', minor_unit: 2, value: amountCents },
           affiliate: { app_id: appId, key: affiliateKey },
-          return_url: callback.href,
+          ...(callback ? { return_url: callback.href } : {}),
         }),
       });
       const transactionId = result.data?.data?.client_transaction_id;
