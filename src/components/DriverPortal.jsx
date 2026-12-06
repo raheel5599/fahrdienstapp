@@ -1,3 +1,4 @@
+import SoloTripPayment from './SoloTripPayment.jsx';
 import DispatchRadio from './DispatchRadio.jsx';
 import TaxiLiveRide from './TaxiLiveRide.jsx';
 import DriverOfflinePanel from './DriverOfflinePanel.jsx';
@@ -216,6 +217,11 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
       ):(
         <section className="empty-driver-state"><CheckCircle2/><h2>Aktuell keine aktive Fahrt</h2><p>Neue Zuweisungen vom Büro erscheinen automatisch hier.</p></section>
       )}
+
+      {shownData.trips.filter(t => t.billingPayerType === 'private' && Number(t.privatePrice) > 0 &&
+        (t.status === TRIP_STATUS.IN_PROGRESS || (t.status === TRIP_STATUS.COMPLETED &&
+          Date.now() - Date.parse(t.completedAt) < 86400000)))
+        .map(t => <SoloTripPayment key={t.id} trip={t} online={offline.enabled ? offline.online : navigator.onLine}/>)}
 
       <section className="driver-upcoming">
         <div className="section-title"><h2>Nächste Fahrten</h2><span>{upcoming.length} geplant</span></div>
