@@ -10,7 +10,7 @@ const openssl = (args, input) => execFileSync('openssl', args, {
   input, stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000,
 });
 
-export function loadIdentity(directory, { senderIk, recipientIk, recipientPhysicalIk, recipientFingerprint }) {
+export function loadIdentity(directory, { senderIk, recipientIk, recipientPhysicalIk, recipientFingerprint }, recipientFile = 'recipient.pem') {
   if (![senderIk, recipientIk, recipientPhysicalIk].every(value => /^\d{9}$/.test(value ?? '')) ||
       !/^[a-f0-9]{64}$/i.test(recipientFingerprint ?? '')) {
     throw Error('Absender und bestätigte Empfängerzuordnung sind unvollständig.');
@@ -25,11 +25,30 @@ export function loadIdentity(directory, { senderIk, recipientIk, recipientPhysic
   if (matches.length !== 1 || !matches[0].subject.split('\n').includes('OU=IK' + senderIk)) {
     throw Error('Zertifikatsantwort passt nicht eindeutig zum Absender-IK und Schlüssel.');
   }
-  const recipient = new X509Certificate(readFileSync(join(directory, 'recipient.pem')));
+  const recipient = new X509Certificate(readFileSync(join(directory, recipientFile)));
   if (recipient.fingerprint256.replaceAll(':', '').toLowerCase() !== recipientFingerprint.toLowerCase()) {
     throw Error('Empfängerzertifikat weicht vom bestätigten Fingerabdruck ab.');
   }
   return { senderIk, recipientIk, recipientPhysicalIk, sender: matches[0], recipient, key, passin };
+}
+
+export function loadIdentities(directory, { recipients = [], ...primary }) {
+  if (!Array.isArray(recipients)) throw Error('Zusätzliche ITSG-Empfänger müssen als Liste konfiguriert sein.');
+  const identities = new Map([[primary.recipientIk, loadIdentity(directory, primary)]]);
+  for (const route of recipients) {
+    const { recipientIk, recipientPhysicalIk, recipientFingerprint } = route;
+    if (!/^\d{9}$/.test(recipientIk ?? '') || identities.has(recipientIk)) {
+      throw Error('Zusätzliche Empfänger-IK ist ungültig oder doppelt.');
+    }
+    const identity = loadIdentity(directory,
+      { senderIk: primary.senderIk, recipientIk, recipientPhysicalIk, recipientFingerprint },
+      `recipient-${recipientIk}.pem`);
+    if (!identity.recipient.subject.split('\n').includes('OU=IK' + recipientIk)) {
+      throw Error('Zusätzliches Empfängerzertifikat passt nicht zum Empfänger-IK.');
+    }
+    identities.set(recipientIk, identity);
+  }
+  return identities;
 }
 
 export function createTestPair(file, identity, createdAt, sentAt = new Date()) {

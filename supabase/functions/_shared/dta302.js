@@ -89,8 +89,16 @@ export function normalizeRecord(record, route, today = berlinDate()) {
   if (record.zadActive) throw Error('Rechnung ist bereits einem ZAD-Lauf zugeordnet.');
   if (i.id !== c.invoice_id || i.customer_id !== p.id || i.insurer_id !== h.id || t.id !== c.trip_id || t.customer_id !== p.id || i.service_date !== t.service_date || i.payer_type !== 'insurer' || c.customer_id !== p.id || c.insurer_id !== h.id) throw Error('Rechnungs- und Fahrtbezug widersprüchlich.');
   if (c.copay_rule_version !== 1 || Number(c.direction_count) !== 1) throw Error('Eigenanteil und Fahrtrichtung zuerst in der Abrechnung prüfen.');
-  if (route && c.contract_id !== route.contractId) throw Error('Abrechnungsfall gehört zu einem anderen Vertrag. Passende Kassenanbindung auswählen.');
-  const contractActk=plain(record.contract?.contract_number).replace(/\s/g,'');
+  const contract = record.contract;
+  const contractActk=plain(contract?.contract_number).replace(/\s/g,'');
+  const sharedDakRoute = h.ik_number === '105830016' && contractActk === '4694402' &&
+    contract?.id === c.contract_id && contract.insurer_id === h.id &&
+    contract.business_unit_id === c.business_unit_id && contract.contract_scope === 'individual' &&
+    contract.contract_group === 'dak' && ['standard', 'wheelchair'].includes(contract.service_type);
+  if (route && sharedDakRoute && (route.payerIk !== '105830016' || route.recipientIk !== '107436557' || route.tariff !== '94402')) {
+    throw Error('DAK-Anbindung für LEGS 4694402 prüfen: Kostenträger, Emmendingen und Tarif 94402.');
+  }
+  if (route && c.contract_id !== route.contractId && !sharedDakRoute) throw Error('Abrechnungsfall gehört zu einem anderen Vertrag. Passende Kassenanbindung auswählen.');
   if(/^4606(?:280|460)$/.test(contractActk)&&route?.tariff!==contractActk.slice(2))throw Error('Tarifkennzeichen passt nicht zum AOK-Vertrag.');
   const date = day(t.service_date, 'Leistungsdatum');
   if (date > today) throw Error('Leistungsdatum liegt in der Zukunft.');

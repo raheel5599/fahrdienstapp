@@ -48,3 +48,25 @@ mit der Annahmestelle separat einreichen.
 
 `node scripts/check-kks-transport.mjs` prüft die Dateierstellung mit
 synthetischen Zertifikaten und bytegenauer Wiederherstellung der Nutzdaten.
+
+## Zusätzliche Annahmestelle für DAK-Fahrkosten
+
+Die bestehende AOK-Konfiguration bleibt bestehen. Für beide DAK-Vertragsarten
+wird Emmendingen mit logischem und physischem IK 107436557 verwendet.
+Das öffentlich bereitgestellte, geprüfte Empfängerzertifikat wird als
+`recipient-107436557.pem` im selben Verzeichnis hinterlegt. In
+`transport.json` unter `recipients` ergänzen:
+
+```json
+[
+  {
+    "recipientIk": "107436557",
+    "recipientPhysicalIk": "107436557",
+    "recipientFingerprint": "<bestätigter SHA-256-Fingerabdruck ohne Doppelpunkte>"
+  }
+]
+```
+
+Der Dienst wählt den Empfänger anhand des UNB-Segments aus dem gespeicherten
+Testexport. Danach das Transport-Image neu bauen und den Transportdienst mit
+derselben verschlüsselten Absenderidentität und demselben VPN-Zugriff starten.

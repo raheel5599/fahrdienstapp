@@ -25,3 +25,19 @@ test('escape AN separators while decimal commas remain numeric',()=>{assert.equa
 test('reject real or trial mode until receiver tests and secure transport exist',()=>{assert.throws(()=>createDta302(copy(),{...options,mode:'real'}),/Echtversand/);assert.throws(()=>createDta302(copy(),{...options,mode:'trial'}),/Echtversand/);});
 test('route requires verified source, actual contract and valid date',()=>{for(const change of [{source:''},{contractId:''},{recipientIk:'123'},{tariff:'abcde'},{verifiedOn:'2026-02-30'}])assert.throws(()=>normalizeRoute({...dtaFixture.route,...change}));});
 test('duplicate invoice IDs/numbers, empty selections and unsafe references are blocked',()=>{const c=copy();c.records.push(c.records[0]);assert.throws(()=>exportFile(c),/Doppelte/);assert.throws(()=>exportFile({...c,records:[]}));for(const reference of [0,-1,1.5,100000,NaN])assert.throws(()=>createDta302(copy(),{...options,reference}));});
+
+test('both DAK contract types can use the verified Emmendingen route and LEGS 4694402', () => {
+  const c = copy();
+  Object.assign(c.route, { payerIk: '105830016', recipientIk: '107436557', tariff: '94402' });
+  const r = c.records[0];
+  Object.assign(r.insurer, { ik_number: '105830016' });
+  for (const serviceType of ['standard', 'wheelchair']) {
+    Object.assign(r.billing, { contract_id: serviceType, business_unit_id: 'fahrdienst' });
+    r.contract = { id: serviceType, contract_number: '4694402', insurer_id: r.insurer.id, business_unit_id: 'fahrdienst',
+      contract_scope: 'individual', contract_group: 'dak', service_type: serviceType };
+    assert.match(exportFile(c).text, /EKT\+46:94402\+/);
+  }
+  assert.throws(() => exportFile({ ...c, route: { ...c.route, recipientIk: '999000111' } }), /DAK-Anbindung/);
+  r.contract.insurer_id = 'another-insurer';
+  assert.throws(() => exportFile(c), /anderen Vertrag/);
+});

@@ -6,7 +6,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createDta302, latin1} from '../supabase/functions/_shared/dta302.js';
-import {createTestPair, loadIdentity} from '../tools/itsg-transport/pair.mjs';
+import {createTestPair, loadIdentity, loadIdentities} from '../tools/itsg-transport/pair.mjs';
 import {dtaFixture} from '../tests/fixtures/dta302.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'kks-synthetic-'));
@@ -56,6 +56,20 @@ try {
   const verified = openssl('cms', '-verify', '-binary', '-inform', 'DER', '-in', 'recovered.der',
     '-CAfile', 'sender.pem', '-purpose', 'any');
   assert.deepEqual(verified, clearBytes);
+  const dakIk = '107436557';
+  openssl('req', '-x509', '-newkey', 'rsa:4096', '-nodes', '-days', '1',
+    '-subj', '/CN=Synthetic DAK recipient/OU=IK' + dakIk,
+    '-keyout', 'dak.key', '-out', 'recipient-' + dakIk + '.pem');
+  const dak = new X509Certificate(readFileSync(join(directory, 'recipient-' + dakIk + '.pem')));
+  const identities = loadIdentities(directory, { ...routing, recipients: [{
+    recipientIk: dakIk, recipientPhysicalIk: dakIk, recipientFingerprint: dak.fingerprint256.replaceAll(':', ''),
+  }] });
+  assert.equal(identities.get(routing.recipientIk).recipient.fingerprint256, recipient.fingerprint256);
+  const dakFile = { ...file, text: file.text.replace('+' + routing.recipientIk + '+', '+' + dakIk + '+') };
+  assert.throws(() => createTestPair(dakFile, identities.get(routing.recipientIk), createdAt), /Empfängerzuordnung/);
+  const dakPair = createTestPair(dakFile, identities.get(dakIk), createdAt);
+  assert.equal(Buffer.from(dakPair.orderBytes).toString('ascii').split(dakIk).length, 3);
+  assert.notDeepEqual(dakPair.payload, securedBytes);
   console.log('§302 synthetic test: signed, encrypted, paired, decrypted and verified byte-for-byte.');
 } catch (error) {
   if (error.stderr) console.error(String(error.stderr));

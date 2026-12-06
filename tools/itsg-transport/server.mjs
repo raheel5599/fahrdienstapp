@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { zipSync } from 'fflate';
-import { createTestPair, loadIdentity } from './pair.mjs';
+import { createTestPair, loadIdentities } from './pair.mjs';
 
 const directory = process.env.ITSG_DIRECTORY || '/run/itsg';
 const { supabaseUrl, supabasePublishableKey, ...routing } = JSON.parse(
@@ -9,7 +9,7 @@ const { supabaseUrl, supabasePublishableKey, ...routing } = JSON.parse(
 );
 const upstream = new URL('/functions/v1/manage-dta302', supabaseUrl);
 if (upstream.protocol !== 'https:' || !supabasePublishableKey) throw Error('Supabase HTTPS und Publishable Key erforderlich.');
-const identity = loadIdentity(directory, routing);
+const identities = loadIdentities(directory, routing);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 createServer(async (req, res) => {
@@ -42,6 +42,9 @@ createServer(async (req, res) => {
     const entries = Object.create(null);
     const sentAt = new Date();
     for (const file of result.files) {
+      const recipientIk = file.text?.split("'", 1)[0].split('+')[3];
+      const identity = identities.get(recipientIk);
+      if (!identity) return fail(422, 'Für das Empfänger-IK dieses Testexports ist kein ITSG-Zertifikat eingerichtet.');
       const { transferName, orderName, orderBytes, payload } = createTestPair(
         file, identity, new Date(result.createdAt), sentAt,
       );
