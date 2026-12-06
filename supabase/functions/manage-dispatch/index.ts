@@ -309,7 +309,7 @@ Deno.serve(async(req:Request)=>{
         const journeyKind=updated.series_id?"series":"single";
         const tariff=calculateTariff(contract,legacyRates,{date:updated.service_date,km:defaultKm,waitingMinutes:0,treatmentCode:defaultTreatment(updated.trip_type),vehicleClass:"unconfirmed",journeyKind,area:"unconfirmed"});
         const {base:baseFee,kmRate,surcharge,gross}=tariff;
-        const copay=calculateOwnShare({gross,insurance,date:updated.service_date,lines:tariff.lines,positionCode:legacyRates[0]?.position_code});
+        const copay=calculateOwnShare({gross,insurance,date:updated.service_date});
         const actualOwnShare=copay.amount;
         const insurerAmount=Math.max(0,Math.round((gross-actualOwnShare+Number.EPSILON)*100)/100);
         const positionCode=tariff.lines.find(l=>l.kind==="km")?.template||tariff.lines[0]?.template||legacyRates[0]?.position_code||null;
