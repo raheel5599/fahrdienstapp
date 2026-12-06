@@ -1,3 +1,4 @@
+import centralLogo from '../public/tariq-zentrale-logo.jpeg?inline';
 import DispatchRadio from './components/DispatchRadio.jsx';
 import Messages from './components/Messages.jsx';
 import UtilizationReports from './components/UtilizationReports.jsx';
@@ -181,7 +182,7 @@ function App() {
     <div className="app-shell">
       <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
         <div className="sidebar-brand">
-          <img className="central-sidebar-logo" src="/tariq-zentrale-logo.jpeg" alt={APP_CONFIG.name}/>
+          <img className="central-sidebar-logo" src={centralLogo} alt="TARIQ TAXI ZENTRALE"/>
           <button className="icon-button close-nav" onClick={() => setMobileNav(false)} aria-label="Menü schließen"><X /></button>
         </div>
         <nav aria-label="Hauptmenü">
@@ -208,7 +209,7 @@ function App() {
         <header className="topbar">
           <div className="topbar-left">
             <button className="icon-button menu-button" aria-label="Menü öffnen" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}><Menu /><span className="mobile-menu-label">Menü</span></button>
-            <div className="topbar-brand"><img className="central-header-logo" src="/tariq-zentrale-logo.jpeg" alt={APP_CONFIG.name}/></div>
+            <div className="topbar-brand"><img className="central-header-logo" src={centralLogo} alt="TARIQ TAXI ZENTRALE"/></div>
           </div>
           <div className="topbar-actions">
 
