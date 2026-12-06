@@ -175,7 +175,7 @@ function InsuranceTab({client,onSaved,onError}){
       <label><span>Krankenkasse</span><input value={form.insurerName} onChange={e=>set('insurerName',e.target.value)} required/></label>
       <label><span>Kostenträgerkennung</span><input value={form.insurerCode} onChange={e=>set('insurerCode',e.target.value)}/></label>
       <label><span>Versichertennummer</span><input value={form.insuranceNumber} onChange={e=>set('insuranceNumber',e.target.value)}/></label>
-      <label><span>Tarif / Vertrag</span><input value={form.tariffId} onChange={e=>set('tariffId',e.target.value)} placeholder="z. B. AOK Hessen"/></label>
+      <label><span>Tarif / Vertrag</span><input disabled value="Automatisch nach Fahrtag"/></label>
       <label><span>Zuzahlung je Fahrtrichtung</span><input readOnly value="Automatisch · 10 % · 5–10 €"/></label>
       <label><span>Befreit bis</span><input type="date" value={form.exemptUntil} onChange={e=>set('exemptUntil',e.target.value)} disabled={!form.exempt}/></label>
       <label className="checkbox-label wide"><input type="checkbox" checked={form.exempt} onChange={e=>set('exempt',e.target.checked)}/><span>Zuzahlungsbefreit</span></label>
