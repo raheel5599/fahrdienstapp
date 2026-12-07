@@ -108,3 +108,16 @@ archiviert es vor SMTP und nutzt den Betreff `600637496`. Die Zustände
 nach SMTP werden im Exportordner gespeichert. Bei einem unklaren
 Versandstatus ist eine Prüfung erforderlich. Der Dienst wiederholt diese
 Lieferung nicht automatisch.
+
+### Echtlieferungen für offene BARMER-Originalrechnungen
+
+Die Migration für Echtlieferungen vor der neuen Edge Function einspielen.
+Die Freigabe `ITSG_REAL_EXPORT=1` an der Edge Function und
+`ITSG_REAL_SEND=1` für den ITSG-Container setzen. Die Einstellungen
+standardmäßig deaktiviert lassen. Den ITSG-Container erst aktivieren,
+wenn der zertifikatsgebundene Empfänger für BARMER (IK 104940005)
+überprüft ist.
+
+Die Administration legt genau eine bestehende offene Originalrechnung
+als Echtlieferung an. Der Mailversand erfolgt erst nach einer zweiten,
+ausdrücklichen Bestätigung an die Datenannahmestelle.

@@ -171,7 +171,8 @@ function message(type, reference, body, version) {
   return [segment('UNH', ref, [type, version, '0', '0']), ...body, segment('UNT', String(body.length + 2).padStart(6, '0'), ref)];
 }
 function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {}) {
-  if (mode !== 'test') throw Error('Echtversand erst nach bestätigtem Annahmestellentest und eingerichteter Verschlüsselung freischalten.');
+  if (!['test','real'].includes(mode)) throw Error('Unbekannter §302-Exportmodus.');
+  if (mode==='real' && context.records?.length!==1) throw Error('Eine ausgestellte Originalrechnung für die Echtlieferung erforderlich.');
   if (!Number.isSafeInteger(reference) || reference < 1 || reference > 99999) throw Error('Lieferungsreferenz muss zwischen 1 und 99999 liegen.');
   const date = berlinDate(new Date(createdAt));
   const version = taVersion(date), route = normalizeRoute(context.route || {});
@@ -216,16 +217,17 @@ function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {})
   });
   const messages = [...message('SLGA', 1, ga, version), ...message('SLLA', 2, la, version)];
   // §302 TA1: Testindikator 0035 follows Anwendungsreferenz 0026 directly.
-  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, '0'), ...messages, segment('UNZ', '000002', ref)].join('');
+  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, mode==='real'?'2':'0'), ...messages, segment('UNZ', '000002', ref)].join('');
   latin1(text);
-  return {text, invoiceNumber, logicalName, physicalName: `TSOL0${String(reference % 1000).padStart(3, '0')}`, version, reference, mode: 'test', count: rows.length,
+  return {text, invoiceNumber, logicalName, physicalName: `${mode==='real'?'ESOL0':'TSOL0'}${String(reference % 1000).padStart(3, '0')}`, version, reference, mode, count: rows.length,
     grossCents: String(rows.reduce((s,r) => s+r.gross,0n)), copayCents: String(rows.reduce((s,r) => s+r.copay,0n)), payerCents: String(rows.reduce((s,r) => s+r.payer,0n)),
-    notice: 'Unverschlüsselte TEST-Nutzdaten, Testindikator 0. Keine Zahlung, kein Versandnachweis. Auftragsdatei, Verschlüsselung/Signatur, Annahmestellentest und Originalbelegweg sind separat erforderlich.'};
+    notice: mode==='real'?'Unverschlüsselte Echtnutzdaten. Für die Übermittlung signieren und verschlüsseln.':'Unverschlüsselte TEST-Nutzdaten, Testindikator 0. Keine Zahlung, kein Versandnachweis. Auftragsdatei, Verschlüsselung/Signatur, Annahmestellentest und Originalbelegweg sind separat erforderlich.'};
 }
 
 // Keep each already-issued invoice as its own Gesamtrechnung/file. Never create a
 // second invoice or silently invent a collective invoice number for existing bills.
 export function createDta302(context, {reference, createdAt, mode = 'test'} = {}) {
+  if (mode !== 'test') throw Error('Echtversand erst nach bestätigtem Annahmestellentest und eingerichteter Verschlüsselung freischalten.');
   if (!context.records?.length || context.records.length > 100) throw Error('1 bis 100 Rechnungen auswählen.');
   if (new Set(context.records.map(r => r.invoice?.id)).size !== context.records.length) throw Error('Doppelte Rechnung in der Auswahl.');
   if (new Set(context.records.map(r => r.invoice?.invoice_number)).size !== context.records.length) throw Error('Doppelte Rechnungsnummer in der Auswahl.');
@@ -237,6 +239,10 @@ export function createDta302(context, {reference, createdAt, mode = 'test'} = {}
   }
   const files = context.records.map((record, index) => ({...createSingleDta302({...context, records: [record]}, {reference: ((reference - 1 + index) % 99999) + 1, createdAt, mode}), invoiceNumber: record.invoice.invoice_number}));
   return {files, count: files.length, mode: 'test', createdAt};
+}
+
+export function createDta302RealFile(context, options) {
+  return createSingleDta302(context, {...options, mode: 'real'});
 }
 
 export async function dtaFingerprint(record, route) {

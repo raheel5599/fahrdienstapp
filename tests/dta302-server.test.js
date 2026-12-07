@@ -23,7 +23,7 @@ test('export validates server records and preserves reviewed snapshot before dur
 test('stale review, missing source fields and real mode fail without allocating references',async()=>{
  const s=setup(),oldEntries=await entries(s);s.context.records[0].metadata.prescriptionDate='2026-11-02';
  assert.equal((await call(s,{action:'export',mode:'test',requestId,entries:oldEntries})).status,409);assert(!s.calls.some(c=>c.name==='reserve_dta302_export'));
- for(const mode of ['real','trial',2]){const x=setup();assert.equal((await call(x,{action:'export',mode,requestId,entries:await entries(x)})).status,400);assert.equal(x.calls.length,0);}
+ for(const mode of ['real','trial',2]){const x=setup();assert.equal((await call(x,{action:'export',mode,requestId,entries:await entries(x)})).status,mode==='real'?403:400);assert.equal(x.calls.length,0);}
  const x=setup();x.context.records[0].customer.birth_date=null;assert.equal((await call(x,{action:'export',mode:'test',requestId,entries:await entries(x)})).status,409);assert(!x.calls.some(c=>c.name==='reserve_dta302_export'));
 });
 test('client-supplied amounts never replace authoritative database values',async()=>{const s=setup();const r=await call(s,{action:'export',mode:'test',requestId,entries:await entries(s),gross:999,invoice:{gross_total:999}});assert.equal(r.status,200);assert.equal(r.body.files[0].grossCents,'5209');});

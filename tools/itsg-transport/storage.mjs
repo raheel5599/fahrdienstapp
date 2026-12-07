@@ -28,7 +28,7 @@ export function storeTestExport(root, recipientIk, id, files, buildEntries) {
   const destination = join(recipientDirectory, id);
   const fingerprint = digest(JSON.stringify(files.map(file => [file.physicalName, file.text])));
   const names = files.flatMap(file => [file.physicalName, file.physicalName + '.AUF']);
-  if (names.some(name => !/^TSOL0\d{3}(\.AUF)?$/.test(name)) || new Set(names).size !== names.length) {
+  if (names.some(name => !/^[TE]SOL0\d{3}(\.AUF)?$/.test(name)) || new Set(names).size !== names.length) {
     throw Error('Ungültige Dateinamen für die Ablage.');
   }
 

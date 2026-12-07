@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createKksTestAuf } from '../../supabase/functions/_shared/kksAuf.js';
+import { createKksTestAuf, createKksRealAuf } from '../../supabase/functions/_shared/kksAuf.js';
 import { latin1 } from '../../supabase/functions/_shared/dta302.js';
 
 const openssl = (args, input) => execFileSync('openssl', args, {
@@ -51,12 +51,12 @@ export function loadIdentities(directory, { recipients = [], ...primary }) {
   return identities;
 }
 
-export function createTestPair(file, identity, createdAt, sentAt = new Date()) {
+function createPair(file, identity, createdAt, sentAt, {mode, indicator, filename, createAuf}) {
   const { sender, recipient, key, passin, senderIk, recipientIk, recipientPhysicalIk } = identity;
   const [, , from, to, , , , , testIndicator] = file.text.split("'")[0].split('+');
-  if (file.mode !== 'test' || testIndicator !== '0' || from !== senderIk || to !== recipientIk ||
-      !/^TSOL0\d{3}$/.test(file.physicalName)) {
-    throw Error('Der Testexport passt nicht zur bestätigten Absender- und Empfängerzuordnung.');
+  if (file.mode !== mode || testIndicator !== indicator || from !== senderIk || to !== recipientIk ||
+      !filename.test(file.physicalName)) {
+    throw Error('Der Export passt nicht zur bestätigten Absender- und Empfängerzuordnung.');
   }
   for (const cert of [sender, recipient]) {
     if (cert.publicKey.asymmetricKeyType !== 'rsa' ||
@@ -79,10 +79,22 @@ export function createTestPair(file, identity, createdAt, sentAt = new Date()) {
     const payload = openssl(['cms', '-encrypt', '-binary', '-aes-256-cbc', '-recip', recipientPem,
       '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256',
       '-keyopt', 'rsa_mgf1_md:sha256', '-outform', 'DER'], signed);
-    const order = createKksTestAuf({ clearBytes, securedBytes: payload, recipientPhysicalIk,
+    const order = createAuf({ clearBytes, securedBytes: payload, recipientPhysicalIk,
       transferNumber: Number(file.physicalName.slice(-3)), createdAt, sentAt });
     return { payload, ...order };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+}
+
+export function createTestPair(file, identity, createdAt, sentAt = new Date()) {
+  return createPair(file, identity, createdAt, sentAt, {
+    mode: 'test', indicator: '0', filename: /^TSOL0\d{3}$/, createAuf: createKksTestAuf,
+  });
+}
+
+export function createRealPair(file, identity, createdAt, sentAt = new Date()) {
+  return createPair(file, identity, createdAt, sentAt, {
+    mode: 'real', indicator: '2', filename: /^ESOL0\d{3}$/, createAuf: createKksRealAuf,
+  });
 }

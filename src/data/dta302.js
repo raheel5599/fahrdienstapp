@@ -12,7 +12,7 @@ export const dta302Api={
  inspect:insurerId=>invoke({action:'inspect',insurerId}),
  saveRoute:(insurerId,route)=>invoke({action:'save_route',insurerId,route}),
  saveMetadata:(insurerId,caseId,metadata)=>invoke({action:'save_metadata',insurerId,caseId,metadata}),
- export:(insurerId,entries,requestId)=>invoke({action:'export',mode:'test',insurerId,entries,requestId}),
+ export:(insurerId,entries,requestId,mode='test')=>invoke({action:'export',mode,insurerId,entries,requestId}),
  download:id=>invoke({action:'download',id}),
 };
 export function dta302Archive(result){

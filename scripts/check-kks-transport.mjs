@@ -5,8 +5,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createDta302, latin1} from '../supabase/functions/_shared/dta302.js';
-import {createTestPair, loadIdentity, loadIdentities} from '../tools/itsg-transport/pair.mjs';
+import {createDta302, createDta302RealFile, latin1} from '../supabase/functions/_shared/dta302.js';
+import {createTestPair, createRealPair, loadIdentity, loadIdentities} from '../tools/itsg-transport/pair.mjs';
 import {dtaFixture} from '../tests/fixtures/dta302.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'kks-synthetic-'));
@@ -36,7 +36,7 @@ try {
     /Empfängerzertifikat/);
   const identity = loadIdentity(directory, routing);
   assert.throws(() => createTestPair({...file, mode: 'production'}, identity, createdAt),
-    /Testexport/);
+    /Export/);
   const {orderBytes, orderName, payload: securedBytes} = createTestPair(file, identity, createdAt);
   writeFileSync(join(directory, 'enveloped.der'), securedBytes);
   assert.equal(orderName, 'TSOL0027.AUF');
@@ -56,6 +56,23 @@ try {
   const verified = openssl('cms', '-verify', '-binary', '-inform', 'DER', '-in', 'recovered.der',
     '-CAfile', 'sender.pem', '-purpose', 'any');
   assert.deepEqual(verified, clearBytes);
+
+  const realFile = createDta302RealFile(dtaFixture, {reference: 28, createdAt: createdAt.toISOString()});
+  assert.equal(realFile.physicalName, 'ESOL0028');
+  assert.match(realFile.text, /^UNB[^']*\+2'/);
+  assert.match(realFile.text, /REC\+RE-2026-001:0/);
+  assert.throws(() => createRealPair(file, identity, createdAt), /Export/);
+  assert.throws(() => createTestPair(realFile, identity, createdAt), /Export/);
+  const realPair = createRealPair(realFile, identity, createdAt);
+  assert.equal(realPair.orderName, 'ESOL0028.AUF');
+  assert.equal(realPair.orderBytes.length, 348);
+  writeFileSync(join(directory, 'real-envelope.der'), realPair.payload);
+  openssl('cms', '-decrypt', '-binary', '-inform', 'DER', '-in', 'real-envelope.der',
+    '-recip', 'recipient.pem', '-inkey', 'recipient.key', '-out', 'real-recovered.der');
+  const realVerified = openssl('cms', '-verify', '-binary', '-inform', 'DER', '-in', 'real-recovered.der',
+    '-CAfile', 'sender.pem', '-purpose', 'any');
+  assert.deepEqual(realVerified, Buffer.from(latin1(realFile.text)));
+
   const dakIk = '107436557';
   openssl('req', '-x509', '-newkey', 'rsa:4096', '-nodes', '-days', '1',
     '-subj', '/CN=Synthetic DAK recipient/OU=IK' + dakIk,

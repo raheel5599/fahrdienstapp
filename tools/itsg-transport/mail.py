@@ -57,7 +57,7 @@ def main():
         message = build_pair_message(
             recipient, transfer_name, (folder / (transfer_name + ".AUF")).read_bytes(),
             (folder / transfer_name).read_bytes(),
-            f"<fahrdienst-dta-test-{export_id}@taxi5599.de>",
+            f"<fahrdienst-dta-{export_id}@taxi5599.de>",
         )
         with smtplib.SMTP_SSL("smtp.ionos.de", 465, context=tls, timeout=10) as smtp:
             smtp.login(ADDRESS, password)

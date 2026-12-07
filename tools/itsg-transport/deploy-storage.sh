@@ -35,7 +35,7 @@ done < <(docker inspect --format '{{range .Mounts}}{{printf "%s\t%s\t%t\n" .Sour
 docker build -f tools/itsg-transport/Dockerfile -t "$image" .
 start() {
   docker run -d --name "$1" --restart "$2" --network "$network" --user 1000:1000 \
-    --env ITSG_TEST_SEND=1 --env "ITSG_STORAGE_DIRECTORY=$target" --env ITSG_MAIL_PASSWORD_FILE=/run/itsg-mail.password \
+    --env ITSG_TEST_SEND=1 --env "ITSG_REAL_SEND=${ITSG_REAL_SEND:-0}" --env "ITSG_STORAGE_DIRECTORY=$target" --env ITSG_MAIL_PASSWORD_FILE=/run/itsg-mail.password \
     --mount "type=bind,src=$storage,dst=$target" "${mounts[@]}" "$image" >/dev/null
 }
 probe() {

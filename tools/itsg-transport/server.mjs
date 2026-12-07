@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { storeTestExport } from './storage.mjs';
 import { zipSync } from 'fflate';
-import { createTestPair, loadIdentities } from './pair.mjs';
+import { createTestPair, createRealPair, loadIdentities } from './pair.mjs';
 
 const directory = process.env.ITSG_DIRECTORY || '/run/itsg';
 const { supabaseUrl, supabasePublishableKey, ...routing } = JSON.parse(
@@ -16,6 +16,9 @@ const { supabaseUrl, supabasePublishableKey, ...routing } = JSON.parse(
 const upstream = new URL('/functions/v1/manage-dta302', supabaseUrl);
 if (upstream.protocol !== 'https:' || !supabasePublishableKey) throw Error('Supabase HTTPS und Publishable Key erforderlich.');
 const identities = loadIdentities(directory, routing);
+if (process.env.ITSG_REAL_SEND === '1' && !identities.has('104940005')) {
+  throw Error('Für den Echtversand fehlt die bestätigte BARMER-Zertifikatszuordnung.');
+}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const run = promisify(execFile);
@@ -27,8 +30,11 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: message }));
   };
-  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|store|send|send-status))?$/.exec(req.url ?? '');
-  const [, id, mailAction] = match ?? [];
+  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|(?:real-)?(?:store|send|send-status)))?$/.exec(req.url ?? '');
+  const [, id, action] = match ?? [];
+  const real = action?.startsWith('real-') ?? false;
+  const mailAction = real ? action.slice(5) : action;
+  const mode = real ? 'real' : 'test';
   if (req.method !== 'POST' || !uuid.test(id ?? '')) {
     return fail(404, 'Unbekannter ITSG-Endpunkt.');
   }
@@ -40,12 +46,12 @@ createServer(async (req, res) => {
     const response = await fetch(upstream, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { authorization, apikey: supabasePublishableKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'download', id, businessUnitCode: 'fahrdienst' }),
+      body: JSON.stringify({ action: 'download', id, mode, forDispatch: real && mailAction === 'send', businessUnitCode: 'fahrdienst' }),
     });
     if (!response.ok) return fail([401, 403, 404].includes(response.status) ? response.status : 502,
       'Der gespeicherte §302-Testexport konnte nicht geladen werden.');
     const result = await response.json();
-    if (result.id !== id || result.mode !== 'test' || !Array.isArray(result.files) ||
+    if (result.id !== id || result.mode !== mode || !Array.isArray(result.files) ||
         result.files.length < 1 || result.files.length > 100) {
       return fail(422, 'Der gespeicherte Export ist kein unterstützter Testlauf.');
     }
@@ -75,18 +81,22 @@ createServer(async (req, res) => {
     };
     const recipient = dta302MailRecipient(recipientIk);
     const payerIk = result.files[0]?.text?.match(/^UNB[^']*'UNH[^']*'FKT\+01\+\+\d{9}\+(\d{9})\+/)?.[1];
-    const canSend = Boolean(payerIk && recipient && dta302TestMailAllowed(recipientIk, payerIk))
+    const approvedRoute = real
+      ? payerIk === '104940005' && recipientIk === '104940005'
+      : dta302TestMailAllowed(recipientIk, payerIk);
+    const enabled = process.env[real ? 'ITSG_REAL_SEND' : 'ITSG_TEST_SEND'] === '1';
+    const canSend = Boolean(payerIk && recipient && approvedRoute)
       && result.files.length === 1;
     if (mailAction === 'send-status') {
-      return reply({recipient, canSend: canSend && process.env.ITSG_TEST_SEND === '1',
+      return reply({recipient, canSend: canSend && enabled, invoiceNumber: result.files[0].invoiceNumber, mode,
         status: existsSync(sentFile) ? 'submitted' : existsSync(attemptFile) ? 'unknown' : 'unsent'});
     }
     if (mailAction === 'send') {
-      if (process.env.ITSG_TEST_SEND !== '1' || !process.env.ITSG_MAIL_PASSWORD_FILE) {
-        return fail(503, 'Testversand ist am Server noch nicht eingerichtet.');
+      if (!enabled || !process.env.ITSG_MAIL_PASSWORD_FILE) {
+        return fail(503, 'Versand ist für dieses Verfahren noch nicht eingerichtet.');
       }
-      if (!payerIk || !recipient || !dta302TestMailAllowed(recipientIk, payerIk)) {
-        return fail(422, 'Für diese Annahmestelle ist kein Testversand freigegeben.');
+      if (!payerIk || !recipient || !approvedRoute) {
+        return fail(422, 'Für diese Annahmestelle ist kein Versand in diesem Verfahren freigegeben.');
       }
       if (result.files.length !== 1) return fail(422, 'Für eine E-Mail ist genau ein Dateipaar erforderlich. Einen neuen gebündelten Testexport erstellen.');
     }
@@ -95,7 +105,8 @@ createServer(async (req, res) => {
       const sentAt = new Date();
       const identity = identities.get(recipientIk);
       for (const file of result.files) {
-        const { transferName, orderName, orderBytes, payload } = createTestPair(
+        const makePair = real ? createRealPair : createTestPair;
+        const { transferName, orderName, orderBytes, payload } = makePair(
           file, identity, new Date(result.createdAt), sentAt,
         );
         if (entries[transferName]) throw Error('Doppelte Transfernummer im Export.');
@@ -133,6 +144,6 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': archive.length });
     res.end(archive);
   } catch {
-    fail(422, 'Testdateipaar konnte nicht erzeugt werden. Empfängerzuordnung und ITSG-Zertifikate prüfen.');
+    fail(422, 'Dateipaar konnte nicht erzeugt werden. Empfängerzuordnung und ITSG-Zertifikate prüfen.');
   }
 }).listen(8080, process.env.ITSG_LISTEN || '127.0.0.1');
