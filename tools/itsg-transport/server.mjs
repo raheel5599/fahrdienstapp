@@ -1,3 +1,6 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { zipSync } from 'fflate';
@@ -12,14 +15,18 @@ if (upstream.protocol !== 'https:' || !supabasePublishableKey) throw Error('Supa
 const identities = loadIdentities(directory, routing);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const run = promisify(execFile);
+const mailScript = fileURLToPath(new URL('./mail.py', import.meta.url));
+
 createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const fail = (status, message) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: message }));
   };
-  const id = req.url?.split('/').at(-1);
-  if (req.method !== 'POST' || !uuid.test(id ?? '') || req.url !== '/api/itsg/test/' + id) {
+  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status))?$/.exec(req.url ?? '');
+  const [, id, mailAction] = match ?? [];
+  if (req.method !== 'POST' || !uuid.test(id ?? '')) {
     return fail(404, 'Unbekannter ITSG-Endpunkt.');
   }
   const authorization = req.headers.authorization;
@@ -38,6 +45,16 @@ createServer(async (req, res) => {
     if (result.id !== id || result.mode !== 'test' || !Array.isArray(result.files) ||
         result.files.length < 1 || result.files.length > 100) {
       return fail(422, 'Der gespeicherte Export ist kein unterstützter Testlauf.');
+    }
+    if (mailAction) {
+      if (!process.env.ITSG_MAIL_PASSWORD_FILE) return fail(503, 'Das Abrechnungspostfach ist am Server noch nicht eingerichtet.');
+      try {
+        const { stdout } = await run('python3', [mailScript, mailAction, id], { timeout: 25000 });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(stdout);
+      } catch {
+        return fail(502, 'IONOS-Mailtest fehlgeschlagen. Serverkonfiguration prüfen.');
+      }
     }
     const entries = Object.create(null);
     const sentAt = new Date();

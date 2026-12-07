@@ -1,14 +1,15 @@
+import {dta302MailRecipient} from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import {downloadKksSample} from '../data/kksSample.js';
 import {aokPresetFor} from '../../supabase/functions/_shared/aokContracts.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {CheckCircle2,Download,FileWarning,RefreshCw,Save,ShieldCheck,X} from 'lucide-react';
-import {dta302Api,downloadDta302,downloadItsgTestPair} from '../data/dta302.js';
+import {dta302Api,downloadDta302,downloadItsgTestPair,checkItsgMailbox} from '../data/dta302.js';
 import {berlinDate} from '../../supabase/functions/_shared/dta302.js';
 const emptyRoute={payerIk:'',recipientIk:'',tariff:'',source:'',verifiedOn:'',contractId:''};
 const euro=value=>value==null||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const labels={insuranceNumber:'Versichertennummer',insuranceStatus:'Versichertenstatus (5 Stellen)',prescriptionDate:'Verordnungsdatum',bsnr:'Betriebsstättennummer',lanr:'Arztnummer',approvalNumber:'Genehmigungsnummer',approvalDate:'Genehmigungsdatum'};
-export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api,download=downloadDta302}){
- const [insurerId,setInsurerId]=useState(''),[snapshot,setSnapshot]=useState(null),[route,setRoute]=useState(emptyRoute),[selection,setSelection]=useState([]),[target,setTarget]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirmed,setConfirmed]=useState(false);
+export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api,download=downloadDta302,phase="all",initialInsurerId="",dataVersion}){
+ const [insurerId,setInsurerId]=useState(initialInsurerId),[snapshot,setSnapshot]=useState(null),[route,setRoute]=useState(emptyRoute),[selection,setSelection]=useState([]),[target,setTarget]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirmed,setConfirmed]=useState(false);
  const generation=useRef(0),request=useRef(null);
  const selected=snapshot?.rows.filter(r=>selection.includes(r.id)&&!r.reason)||[];
  async function refresh(id=insurerId){
@@ -19,7 +20,8 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   catch(e){if(gen===generation.current)setError(e.message);}
   finally{if(gen===generation.current)setBusy(false);}
  }
- useEffect(()=>{refresh();return()=>{generation.current++}},[insurerId,api]);
+ useEffect(()=>{setInsurerId(initialInsurerId)},[initialInsurerId]);
+ useEffect(()=>{refresh();return()=>{generation.current++}},[insurerId,api,dataVersion]);
  async function saveRoute(e){e.preventDefault();setBusy(true);setError('');try{await api.saveRoute(insurerId,route);await refresh();setNotice('Kassenanbindung gespeichert.');}catch(e){setError(e.message)}finally{setBusy(false)}}
  async function saveMetadata(e){e.preventDefault();setBusy(true);setError('');try{await api.saveMetadata(insurerId,target.id,target.metadata);setTarget(null);await refresh();setNotice('Zusatzangaben gespeichert. Rechnungsbeträge bleiben erhalten.');}catch(e){setError(e.message)}finally{setBusy(false)}}
  async function exportFiles(){
@@ -37,11 +39,25 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   try{await downloadItsgTestPair(id);setNotice('Verschlüsseltes Testdateipaar heruntergeladen. Noch nicht versandt.');}
   catch(e){setError(e.message)}finally{setBusy(false)}
  }
+ async function testMailbox(id, action) {
+  setBusy(true);setError('');setNotice('');
+  try {
+   const result=await checkItsgMailbox(id,action);
+   setNotice(action==='mail-test'
+    ? 'IONOS hat die interne Testmail angenommen.'
+    : result.received
+     ? 'Interne Testmail im Abrechnungspostfach gefunden.'
+     : 'Interne Testmail bisher nicht im Posteingang gefunden.');
+  } catch(e) {setError(e.message)}
+  finally {setBusy(false)}
+ }
  function field(key,value){setTarget(t=>({...t,metadata:{...t.metadata,[key]:value}}))}
  function addressField(side,key,value){setTarget(t=>({...t,metadata:{...t.metadata,[side]:{...t.metadata[side],[key]:value}}}))}
  const eligible=snapshot?.rows.filter(r=>!r.reason)||[];
+ const deliveryEmail=snapshot?.routeError?null:dta302MailRecipient(snapshot?.route?.recipientIk);
  return <section className="batch-panel dta-page">
-  <div className="batch-heading"><div><p className="eyebrow">DATENAUSTAUSCH · §302</p><h2>Kassenabrechnung</h2></div><button className="secondary-button" disabled={busy||!insurerId} onClick={()=>refresh()}><RefreshCw size={17}/>Aktualisieren</button></div>
+  <div className="batch-heading"><div><p className="eyebrow">DATENAUSTAUSCH · §302</p><h2>{phase==='history'?'Exportverlauf':'Dateipaar vorbereiten'}</h2></div><button className="secondary-button" disabled={busy||!insurerId} onClick={()=>refresh()}><RefreshCw size={17}/>Aktualisieren</button></div>
+  {phase!=='history'&&<>
   <p>Vorhandene Kassenrechnungen prüfen und als elektronische Abrechnungsdateien vorbereiten. Rechnungsnummern, Tarifpositionen und Eigenanteile werden übernommen.</p>
   <div className="dta-stage-grid" aria-label="Stand des Datenaustauschs"><div><CheckCircle2/><b>Bestehende Abrechnung</b><small>Keine zweite Rechnung</small></div><div><FileWarning/><b>Testdateien vorbereiten</b><small>Pflichtangaben je Fahrt prüfen</small></div><div className="dta-pending"><ShieldCheck/><b>Echtversand ausstehend</b><small>Zertifikat · Auftragsdatei · Annahmestellentest</small></div></div>
   {import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<p className="billing-review-note">Im Exportverlauf kannst du vorbereitete Testläufe als verschlüsseltes ITSG-Dateipaar mit Auftragsdatei herunterladen, sobald der ITSG-Dienst eingerichtet ist.</p>}
@@ -50,10 +66,15 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    <p>Das Muster zeigt den Aufbau einer .AUF-Datei mit fiktiven Daten. Es dient der Formatprüfung und darf nicht eingereicht werden.</p>
    <button type="button" className="secondary-button" onClick={downloadKksSample}><Download size={17}/>AUF-Muster herunterladen</button>
   </details>
+  </>}
   <label className="dta-insurer"><span>Krankenkasse für Datenaustausch</span><select value={insurerId} disabled={busy} onChange={e=>{setNotice('');setTarget(null);setInsurerId(e.target.value)}}><option value="">Krankenkasse auswählen</option>{insurers.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
   {notice&&<p role="status" className="billing-review-note">{notice}</p>}{error&&!target&&<p className="users-error" role="alert">{error}</p>}
   {busy&&<p role="status">Kassenabrechnung wird geprüft …</p>}
   {snapshot&&<>
+   <p className="billing-review-note">{deliveryEmail
+    ? <>Versandadresse der Annahmestelle <strong>{deliveryEmail}</strong></>
+    : 'Für diese Annahmestelle ist keine Versandadresse hinterlegt.'}</p>
+   {phase!=='history'&&<>
    <details className="dta-setup" open={Boolean(snapshot.routeError)}><summary>Kassenanbindung & Tarifkennzeichen</summary><form onSubmit={saveRoute}>
     <p>IK der Krankenkasse: {insurers.find(i=>i.id===insurerId)?.ik_number||'Unter Kassen & Verträge ergänzen'}. Empfänger-IK und Kostenträger-IK aus der aktuellen Kostenträgerdatei übernehmen; Tarifkennzeichen aus dem Vertrag. Bei mehreren Tarifen getrennte Läufe vorbereiten.</p>
     <div className="form-grid"><label><span>Vertrag für das Tarifkennzeichen</span><select required value={route.contractId} disabled={busy||!snapshot.canConfigure} onChange={e=>{const contract=contracts.find(c=>c.id===e.target.value),preset=aokPresetFor(contract);setRoute(r=>({...r,contractId:e.target.value,tariff:preset?preset.actk.slice(2):'',source:preset?preset.source:''}))}}><option value="">Vertrag auswählen</option>{contracts.map(c=><option key={c.id} value={c.id}>{c.contract_name}</option>)}</select></label>{[['payerIk','IK Kostenträger'],['recipientIk','IK Annahmestelle (Entschlüsselung)'],['tariff','Tarifkennzeichen laut Vertrag'],['source','Quelle / Dateistand'],['verifiedOn','Zuordnung geprüft am']].map(([key,label])=><label key={key}><span>{label}</span><input required type={key==='verifiedOn'?'date':'text'} max={key==='verifiedOn'?berlinDate():undefined} maxLength={key.includes('Ik')?9:key==='tariff'?5:180} value={route[key]} disabled={busy||!snapshot.canConfigure} onChange={e=>setRoute(r=>({...r,[key]:e.target.value}))}/></label>)}</div>
@@ -67,7 +88,11 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    </article>)}</div>
    {!snapshot.rows.length&&<p>Keine Kassenabrechnungsfälle für diese Krankenkasse vorhanden.</p>}
    <div className="dta-export"><label><input type="checkbox" checked={confirmed} disabled={busy||!selected.length} onChange={e=>setConfirmed(e.target.checked)}/>Ich habe die Auswahl geprüft und möchte unverschlüsselte Testdateien herunterladen. Es erfolgt kein Versand.</label><button className="primary-button" disabled={busy||!confirmed||!selected.length||selected.length>100} onClick={exportFiles}><Download size={17}/>§302-Testexport erstellen</button></div>
-   <div className="dta-history"><h3>Exportverlauf</h3><p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}</div>):<p>Noch keine Testexporte erstellt.</p>}</div>
+   </>}
+   {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>
+     <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-test')}>Interne Testmail senden</button>
+     <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-status')}>Posteingang prüfen</button>
+    </>}</div>):<p>Noch keine Testexporte erstellt.</p>}</div>}
   </>}
   {target&&<div className="modal-layer"><button className="modal-backdrop" disabled={busy} aria-label="Angaben schließen" onClick={()=>setTarget(null)}/><form role="dialog" aria-modal="true" aria-label="Zusatzangaben für Kassenabrechnung" className="modal-card compact-modal billing-check-modal dta-dialog" onSubmit={saveMetadata}>
    <div className="modal-head"><div><p className="eyebrow">§302 · ZUSATZANGABEN</p><h2>{target.patient}</h2></div><button type="button" className="icon-button" disabled={busy} aria-label="Schließen" onClick={()=>setTarget(null)}><X/></button></div>

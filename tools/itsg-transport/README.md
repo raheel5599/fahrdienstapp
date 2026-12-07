@@ -70,3 +70,19 @@ Das öffentlich bereitgestellte, geprüfte Empfängerzertifikat wird als
 Der Dienst wählt den Empfänger anhand des UNB-Segments aus dem gespeicherten
 Testexport. Danach das Transport-Image neu bauen und den Transportdienst mit
 derselben verschlüsselten Absenderidentität und demselben VPN-Zugriff starten.
+
+### Interner IONOS-Mailtest
+
+Hinterlege das Passwort von `abrechnung@taxi5599.de` als Datei auf dem Host.
+Binde die Datei schreibgeschützt in den ITSG-Container ein. Sie muss für den
+Containerbenutzer lesbar sein. Setze `ITSG_MAIL_PASSWORD_FILE` im Container
+auf den Pfad dieser Datei. Baue das ITSG-Image und das Frontend neu.
+
+Unter **Versand & Rückmeldungen** eine Krankenkasse mit einem gespeicherten
+Testexport auswählen. **Interne Testmail senden** sendet ausschließlich an
+das eigene Postfach. Der Betreff lautet `600637496`. Die zwei Musteranhänge
+sind unabhängig vom Inhalt des gespeicherten Exports. **Posteingang prüfen**
+sucht schreibgeschützt nach der internen Nachricht zu dieser Exportreferenz.
+
+Die vorhandene VPN-Route für `/api/itsg/test/*` muss auch die beiden
+Unterpfade `mail-test` und `mail-status` weiterleiten.
