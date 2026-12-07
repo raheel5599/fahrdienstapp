@@ -75,6 +75,15 @@ if ! docker rename "$service" "$backup"; then
 fi
 if start "$service" "$restart" && probe "$service"; then
   echo "OK: ITSG-Dienst mit geschützter Ablage läuft. Sicherung: $backup"
+  docker exec "$service" node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    import { loadIdentities } from "./tools/itsg-transport/pair.mjs";
+    const dir=process.env.ITSG_DIRECTORY||"/run/itsg";
+    const ids=loadIdentities(dir,JSON.parse(readFileSync(dir+"/transport.json","utf8")));
+    const ready=[...ids].filter(([ik,x])=>x.recipientPhysicalIk===ik&&x.recipient.subject.split("\n").includes("OU=IK"+ik)&&Date.parse(x.recipient.validFrom)<=Date.now()&&Date.parse(x.recipient.validTo)>=Date.now()).map(([ik])=>ik);
+    console.log("Zertifizierte Empfänger-IKs für Echtversand: "+ready.join(", "));
+  '
+
 else
   docker logs --tail 20 "$service" 2>/dev/null || true
   docker rm -f "$service" >/dev/null 2>&1 || true

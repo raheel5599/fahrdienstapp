@@ -2,7 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {transform} from 'esbuild';
-import * as rules from '../supabase/functions/_shared/dta302.js';
+import * as dtaRules from '../supabase/functions/_shared/dta302.js';
+import {dta302RealMailAllowed} from '../supabase/functions/_shared/dta302MailRoutes.js';
+const rules={...dtaRules,dta302RealMailAllowed};
 import {dtaFixture} from './fixtures/dta302.js';
 const insurer='10000000-0000-4000-8000-000000000002',requestId='10000000-0000-4000-8000-000000000003';
 function setup({role='admin',active=true,loggedIn=true,context=structuredClone(dtaFixture)}={}){

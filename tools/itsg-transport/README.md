@@ -112,9 +112,8 @@ Lieferung nicht automatisch.
 ### Echtlieferungen für offene Originalrechnungen
 
 Die Migration für Echtlieferungen vor der neuen Edge Function einspielen.
-Die Freigabe `ITSG_REAL_EXPORT=1` an der Edge Function und
-`ITSG_REAL_SEND=1` für den ITSG-Container setzen. Die Einstellungen
-standardmäßig deaktiviert lassen. Den ITSG-Container erst aktivieren,
+Nach der Prüfung den Geschäftsbereich in `dta302_real_dispatch`
+freigeben und `ITSG_REAL_SEND=1` für den ITSG-Container setzen. Den ITSG-Container erst aktivieren,
 wenn die Annahmestellen-Zertifikate geprüft und eingerichtet sind. Vor einer
 neuen Echtlieferung prüft die App die hinterlegte Kassenroute, das
 physische Empfänger-IK und das Empfängerzertifikat.

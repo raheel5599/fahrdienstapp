@@ -2,6 +2,15 @@ alter table public.dta302_exports
  drop constraint dta302_exports_mode_check,
  add constraint dta302_exports_mode_check check(mode in ('test','real'));
 
+create table public.dta302_real_dispatch (
+ business_unit_id uuid primary key references public.business_units(id),
+ enabled boolean not null default false
+);
+
+alter table public.dta302_real_dispatch enable row level security;
+revoke all on public.dta302_real_dispatch from public, anon, authenticated;
+grant select on public.dta302_real_dispatch to service_role;
+
 create or replace function public.reserve_dta302_export(p_unit uuid,p_actor uuid,p_insurer uuid,p_request uuid,p_cases uuid[],p_expected jsonb) returns jsonb
 language plpgsql security invoker set search_path='' as $$
 declare saved public.dta302_exports%rowtype; context jsonb; sender text; recipient text; n bigint; amount integer;
@@ -16,6 +25,9 @@ begin
   return to_jsonb(saved);
  end if;
  if p_expected->>'packaging'='real-single-v1' then
+  if not exists(select 1 from public.dta302_real_dispatch where business_unit_id=p_unit and enabled) then
+   raise exception 'Echtlieferungen sind für diesen Geschäftsbereich deaktiviert.';
+  end if;
   if cardinality(p_cases)<>1 then raise exception 'Genau eine ausgestellte Originalrechnung für die Echtlieferung auswählen.';end if;
   if exists (
    select 1 from public.dta302_exports existing

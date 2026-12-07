@@ -28,6 +28,12 @@ Deno.serve(async req=>{
   if(!unit)return out(403,{error:'Geschäftsbereich fehlt.'});
   const {data:member}=await db.from('memberships').select('role').eq('business_unit_id',unit.id).eq('user_id',actor).eq('active',true).maybeSingle();
   if(!member||!['admin','office'].includes(member.role))return out(403,{error:'Keine Berechtigung für Kassenabrechnung.'});
+  async function realExportEnabled(){
+   if(member.role!=='admin')return false;
+   const {data,error}=await db.from('dta302_real_dispatch').select('enabled')
+    .eq('business_unit_id',unit.id).maybeSingle();
+   return !error&&data?.enabled===true;
+  }
   async function rpc(name:string,args:any){const {data,error}=await db.rpc(name,args);if(error)throw Error(error.message);return data;}
   if(body.action==='download'){
    if(!uuid(body.id))return out(400,{error:'Exportkennung fehlt.'});
@@ -35,6 +41,7 @@ Deno.serve(async req=>{
    if(error||!run)return out(404,{error:'Export nicht gefunden.'});
    if(run.mode==='real'&&(body.mode!=='real'||member.role!=='admin'))return out(403,{error:'Für Echtlieferungen ist ein separater Abruf durch die Administration erforderlich.'});
    if(run.mode==='real'&&body.forDispatch===true){
+    if(!await realExportEnabled())return out(403,{error:'Echtversand für den Geschäftsbereich ist deaktiviert.'});
     const original=run.context_snapshot.records[0]?.invoice;
     const {data:invoice,error:invoiceError}=await db.from('invoices')
       .select('id,status,gross_total,document_type,invoice_number')
@@ -48,7 +55,7 @@ Deno.serve(async req=>{
   }
   if(!uuid(body.insurerId))return out(400,{error:'Krankenkasse auswählen.'});
   if(body.action==='real_route'){
-   if(member.role!=='admin'||Deno.env.get('ITSG_REAL_EXPORT')!=='1')return out(403,{error:'Echtexport ist für diese Anmeldung nicht aktiviert.'});
+   if(!await realExportEnabled())return out(403,{error:'Echtexport ist für diese Anmeldung nicht aktiviert.'});
    const {data:route,error}=await db.from('dta302_routes').select('config')
     .eq('business_unit_id',unit.id).eq('insurer_id',body.insurerId).maybeSingle();
    if(error||!dta302RealMailAllowed(route?.config?.recipientIk,route?.config?.payerIk)){
@@ -77,7 +84,7 @@ Deno.serve(async req=>{
   }
   if(!['inspect','export'].includes(body.action))return out(400,{error:'Unbekannte Aktion.'});
   const real=body.mode==='real';
-  if(body.action==='export'&&real&&(Deno.env.get('ITSG_REAL_EXPORT')!=='1'||member.role!=='admin'))return out(403,{error:'Echtexport ist für diese Anmeldung nicht aktiviert.'});
+  if(body.action==='export'&&real&&!await realExportEnabled())return out(403,{error:'Echtexport ist für diese Anmeldung nicht aktiviert.'});
   if(body.action==='export'&&(!['test','real'].includes(body.mode)||!uuid(body.requestId)||!Array.isArray(body.entries)||body.entries.length<1||body.entries.length>100||body.entries.some((e:any)=>!uuid(e?.id)||!(/^[a-f0-9]{64}$/).test(e?.fingerprint||''))||new Set(body.entries.map((e:any)=>e.id)).size!==body.entries.length))return out(400,{error:'Exportmodus, Anfragekennung und 1 bis 100 verschiedene Fälle erforderlich.'});
   const context=await rpc('dta302_context',{...args,p_cases:body.action==='export'?body.entries.map((e:any)=>e.id):null});
   if(body.action==='inspect'){
@@ -85,7 +92,7 @@ Deno.serve(async req=>{
    if(error)throw Error('Exportverlauf konnte nicht geladen werden.');
    const report=inspectContext(context);
    await Promise.all(report.rows.map(async(row:any,index:number)=>{row.fingerprint=await dtaFingerprint(context.records[index],context.route)}));
-   return out(200,{...report,route:context.route,runs,canConfigure:member.role==='admin',canCreateReal:member.role==='admin'&&Deno.env.get('ITSG_REAL_EXPORT')==='1'&&dta302RealMailAllowed(context.route?.recipientIk,context.route?.payerIk),release:DTA_RELEASE});
+   return out(200,{...report,route:context.route,runs,canConfigure:member.role==='admin',canCreateReal:dta302RealMailAllowed(context.route?.recipientIk,context.route?.payerIk)&&await realExportEnabled(),release:DTA_RELEASE});
   }
   if(real&&!dta302RealMailAllowed(context.route?.recipientIk,context.route?.payerIk))return out(422,{error:'Keine passende geprüfte Echtversandroute hinterlegt.'});
   if(context.records.length!==body.entries.length)return out(409,{error:'Auswahl gehört nicht vollständig zur Krankenkasse und zum Geschäftsbereich.'});
