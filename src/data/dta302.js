@@ -22,7 +22,7 @@ export function dta302Archive(result){
   entries[file.physicalName]=latin1(file.text);
  }
  entries['Exportprotokoll.json']=strToU8(JSON.stringify({id:result.id,createdAt:result.createdAt,mode:'test',files:result.files.map(({text,...metadata})=>metadata)},null,2));
- entries['Hinweise.txt']=strToU8('§302-Kassenabrechnung – TESTEXPORT\n\nUnverschlüsselte Nutzdaten mit Testindikator 0; keine Zahlung und keine tatsächliche Übermittlung.\nJe vorhandener Rechnung eine eigene Datei. Rechnungsnummern und Beträge bleiben erhalten.\nVor Weitergabe: Test mit der Datenannahmestelle abstimmen, Verschlüsselung/Signatur und Auftragsdatei über einen geeigneten Übermittlungsdienst erstellen.\nOriginalbelege separat nach Vorgaben der Annahmestelle einreichen.\nDieses ZIP ist kein versandfertiges KKS-Dateipaar. Es enthält personenbezogene Abrechnungsdaten.\n');
+ entries['Hinweise.txt']=strToU8('§302-Kassenabrechnung – TESTEXPORT\n\nUnverschlüsselte Nutzdaten mit Testindikator 0; keine Zahlung und keine tatsächliche Übermittlung.\nDie Zuordnung der ursprünglichen Rechnungsnummern steht im Exportprotokoll. Bei einer gebündelten Testlieferung wird eine eigene Testrechnungsnummer verwendet.\nVor Weitergabe: Test mit der Datenannahmestelle abstimmen, Verschlüsselung/Signatur und Auftragsdatei über einen geeigneten Übermittlungsdienst erstellen.\nOriginalbelege separat nach Vorgaben der Annahmestelle einreichen.\nDieses ZIP ist kein versandfertiges KKS-Dateipaar. Es enthält personenbezogene Abrechnungsdaten.\n');
  return zipSync(entries);
 }
 export function downloadDta302(result){

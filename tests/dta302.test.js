@@ -41,3 +41,25 @@ test('both DAK contract types can use the verified Emmendingen route and LEGS 46
   r.contract.insurer_id = 'another-insurer';
   assert.throws(() => exportFile(c), /anderen Vertrag/);
 });
+
+test('grouped test reserves one file with one REC, two cases and combined totals', () => {
+ const context = copy();
+ context.packaging = 'grouped-test-v1';
+ const second = structuredClone(context.records[0]);
+ second.billing.id = 'second';
+ second.billing.invoice_id = 'second-invoice';
+ second.invoice.id = 'second-invoice';
+ second.invoice.invoice_number = 'RE-2026-002';
+ context.records.push(second);
+ const result = createDta302(context, options);
+ assert.equal(result.files.length, 1);
+ const [file] = result.files;
+ assert.deepEqual(file.sourceInvoiceNumbers, ['RE-2026-001', 'RE-2026-002']);
+ assert.equal(file.payerCents, '9418');
+ assert.equal(file.copayCents, '1000');
+ assert.equal((file.text.match(/REC\+TEST-2026-00001:0/g) || []).length, 2);
+ assert.equal((file.text.match(/INV\+/g) || []).length, 2);
+ assert.match(file.text, /GES\+00\+94,18\+104,18\+10,00'/);
+ assert.match(file.text, /UNZ\+000002\+00001'/);
+ assert.throws(() => createDta302(context, {...options, mode: 'real'}), /Echtversand/);
+});

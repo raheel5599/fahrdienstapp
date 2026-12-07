@@ -182,15 +182,29 @@ function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {})
   const sender = rows[0].issuer.ik_number, logicalName = `SL${sender.slice(2, 8)}S${date.slice(5, 7)}`;
   const hhmm = new Intl.DateTimeFormat('de-DE', {timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).format(new Date(createdAt)).replace(':', '');
   const ref = String(reference).padStart(5, '0');
-  const messages = [];
+  const grouped = rows.length > 1;
+  const invoiceNumber = grouped ? `TEST-${date.slice(0,4)}-${ref}` : rows[0].invoiceNumber;
+  const issueDate = grouped ? date : rows[0].issueDate;
+  const rec = segment('REC', [invoiceNumber, '0'], issueDate.replaceAll('-', ''), '1');
+  const fkt = segment('FKT', '01', '', sender, route.payerIk, rows[0].cardIk);
+  const totals = new Map();
+  function addTotals(key, row) {
+    const current = totals.get(key) || { payer: 0n, gross: 0n, copay: 0n };
+    totals.set(key, { payer: current.payer + row.payer, gross: current.gross + row.gross, copay: current.copay + row.copay });
+  }
+  for (const row of rows) {
+    addTotals('00', row);
+    addTotals({'1': '11', '3': '31', '5': '51'}[row.status[0]] || '99', row);
+  }
+  const ga = [
+    segment('FKT', '01', '', sender, route.payerIk, rows[0].cardIk, sender), rec,
+    ...Array.from(totals, ([key, value]) => numericSegment('GES', [key, number(value.payer), number(value.gross), value.copay ? number(value.copay) : ''], [1, 2, 3])),
+    segment('NAM', textField(rows[0].issuer.company_name,30,'Firmenname'), '', '', textField(rows[0].issuer.email,70,'E-Mail',false)),
+  ];
+  const la = [fkt, rec];
   rows.forEach((r, index) => {
-    const fkt = segment('FKT', '01', '', sender, route.payerIk, r.cardIk);
-    const rec = segment('REC', [r.invoiceNumber, '0'], r.issueDate.replaceAll('-', ''), '1');
-    const status = {'1': '11', '3': '31', '5': '51'}[r.status[0]] || '99';
-    const ges = st => numericSegment('GES', [st, number(r.payer), number(r.gross), r.copay ? number(r.copay) : ''], [1, 2, 3]);
-    const ga = [segment('FKT', '01', '', sender, route.payerIk, r.cardIk, sender), rec, ges('00'), ges(status), segment('NAM', textField(r.issuer.company_name,30,'Firmenname'), '', '', textField(r.issuer.email,70,'E-Mail',false))];
-    const la = [fkt, rec, segment('INV', r.kvnr, r.status, '', String(index + 1)), segment('NAD', r.patient.lastName, r.patient.firstName, r.patient.birthDate.replaceAll('-', ''), r.patient.street, r.patient.postalCode, r.patient.city),
-      segment('KTL', '1', r.pickup.street, r.pickup.postalCode, '', r.pickup.city, r.destination.street, r.destination.postalCode, '', r.destination.city)];
+    la.push(segment('INV', r.kvnr, r.status, '', String(index + 1)), segment('NAD', r.patient.lastName, r.patient.firstName, r.patient.birthDate.replaceAll('-', ''), r.patient.street, r.patient.postalCode, r.patient.city),
+      segment('KTL', '1', r.pickup.street, r.pickup.postalCode, '', r.pickup.city, r.destination.street, r.destination.postalCode, '', r.destination.city));
     r.positions.forEach(p => la.push(numericSegment('EKT', [['46', route.tariff], p.code, p.quantity, p.price, r.date.replaceAll('-', ''), p.km], [2, 3, 5])));
     if (r.copay) {
       const roundedPercent = (r.gross + 5n) / 10n;
@@ -199,12 +213,12 @@ function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {})
     la.push(segment('ZKT', r.meta.bsnr, r.meta.lanr, r.code, r.meta.prescriptionDate.replaceAll('-', '')));
     if (r.approval) la.push(segment('SKZ', r.approval.number, r.approval.date.replaceAll('-', ''), r.approval.type));
     la.push(numericSegment('BES', [number(r.gross), r.copay ? number(r.copay) : ''], [0, 1]));
-    messages.push(...message('SLGA', index * 2 + 1, ga, version), ...message('SLLA', index * 2 + 2, la, version));
   });
+  const messages = [...message('SLGA', 1, ga, version), ...message('SLLA', 2, la, version)];
   // §302 TA1: Testindikator 0035 follows Anwendungsreferenz 0026 directly.
-  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, '0'), ...messages, segment('UNZ', String(rows.length * 2).padStart(6, '0'), ref)].join('');
+  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, '0'), ...messages, segment('UNZ', '000002', ref)].join('');
   latin1(text);
-  return {text, logicalName, physicalName: `TSOL0${String(reference % 1000).padStart(3, '0')}`, version, reference, mode: 'test', count: rows.length,
+  return {text, invoiceNumber, logicalName, physicalName: `TSOL0${String(reference % 1000).padStart(3, '0')}`, version, reference, mode: 'test', count: rows.length,
     grossCents: String(rows.reduce((s,r) => s+r.gross,0n)), copayCents: String(rows.reduce((s,r) => s+r.copay,0n)), payerCents: String(rows.reduce((s,r) => s+r.payer,0n)),
     notice: 'Unverschlüsselte TEST-Nutzdaten, Testindikator 0. Keine Zahlung, kein Versandnachweis. Auftragsdatei, Verschlüsselung/Signatur, Annahmestellentest und Originalbelegweg sind separat erforderlich.'};
 }
@@ -216,6 +230,11 @@ export function createDta302(context, {reference, createdAt, mode = 'test'} = {}
   if (new Set(context.records.map(r => r.invoice?.id)).size !== context.records.length) throw Error('Doppelte Rechnung in der Auswahl.');
   if (new Set(context.records.map(r => r.invoice?.invoice_number)).size !== context.records.length) throw Error('Doppelte Rechnungsnummer in der Auswahl.');
   if (!Number.isSafeInteger(reference) || reference < 1 || reference > 99999) throw Error('Ungültige Lieferungsreferenz.');
+  if (context.packaging === 'grouped-test-v1') {
+    const file = createSingleDta302(context, {reference, createdAt, mode});
+    return {files: [{...file, sourceInvoiceNumbers: context.records.map(record => record.invoice.invoice_number)}],
+      count: 1, mode: 'test', createdAt};
+  }
   const files = context.records.map((record, index) => ({...createSingleDta302({...context, records: [record]}, {reference: ((reference - 1 + index) % 99999) + 1, createdAt, mode}), invoiceNumber: record.invoice.invoice_number}));
   return {files, count: files.length, mode: 'test', createdAt};
 }

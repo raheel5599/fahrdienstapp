@@ -9,14 +9,20 @@ const emptyRoute={payerIk:'',recipientIk:'',tariff:'',source:'',verifiedOn:'',co
 const euro=value=>value==null||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const labels={insuranceNumber:'Versichertennummer',insuranceStatus:'Versichertenstatus (5 Stellen)',prescriptionDate:'Verordnungsdatum',bsnr:'Betriebsstättennummer',lanr:'Arztnummer',approvalNumber:'Genehmigungsnummer',approvalDate:'Genehmigungsdatum'};
 export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api,download=downloadDta302,phase="all",initialInsurerId="",dataVersion}){
- const [insurerId,setInsurerId]=useState(initialInsurerId),[snapshot,setSnapshot]=useState(null),[route,setRoute]=useState(emptyRoute),[selection,setSelection]=useState([]),[target,setTarget]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirmed,setConfirmed]=useState(false);
+ const [insurerId,setInsurerId]=useState(initialInsurerId),[snapshot,setSnapshot]=useState(null),[route,setRoute]=useState(emptyRoute),[selections,setSelections]=useState({}),[target,setTarget]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirmed,setConfirmed]=useState(false);
+ const selection=selections[insurerId]||[];
+ function setSelection(update) {
+  setSelections(drafts=>({...drafts,[insurerId]:typeof update==='function'?update(drafts[insurerId]||[]):update}));
+ }
  const generation=useRef(0),request=useRef(null);
  const selected=snapshot?.rows.filter(r=>selection.includes(r.id)&&!r.reason)||[];
  async function refresh(id=insurerId){
-  const gen=++generation.current;setError('');setSnapshot(null);setSelection([]);setConfirmed(false);request.current=null;
+  const gen=++generation.current;setError('');setSnapshot(null);setConfirmed(false);request.current=null;
   if(!id){setBusy(false);return;}
   setBusy(true);
-  try{const result=await api.inspect(id);if(gen===generation.current){setSnapshot(result);setRoute({...emptyRoute,...result.route});}}
+  try{const result=await api.inspect(id);if(gen===generation.current){setSnapshot(result);setRoute({...emptyRoute,...result.route});
+    const eligibleIds=new Set(result.rows.filter(row=>!row.reason).map(row=>row.id));
+    setSelections(drafts=>({...drafts,[id]:(drafts[id]||[]).filter(caseId=>eligibleIds.has(caseId))}));}}
   catch(e){if(gen===generation.current)setError(e.message);}
   finally{if(gen===generation.current)setBusy(false);}
  }
@@ -30,7 +36,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   try{
    if(!request.current)request.current={id:crypto.randomUUID(),entries:selected.map(r=>({id:r.id,fingerprint:r.fingerprint}))};
    const result=await api.export(insurerId,request.current.entries,request.current.id);
-   download(result);await refresh();setNotice(`${result.count} Testdatei(en) erstellt und im Exportverlauf gespeichert. Noch nicht versandt.`);
+   download(result);setSelection([]);await refresh();setNotice(`${result.count} Testdatei(en) erstellt und im Exportverlauf gespeichert. Noch nicht versandt.`);
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
  async function repeat(id){setBusy(true);setError('');try{download(await api.download(id));}catch(e){setError(e.message)}finally{setBusy(false)}}
@@ -87,6 +93,12 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
     <div className="dta-case-actions"><span className={row.reason?'batch-blocked':'dta-ready'}>{row.reason||'Für Testexport bereit'}</span><button className="secondary-button" disabled={busy} onClick={()=>{setError('');setTarget(structuredClone(row))}}>Angaben prüfen</button></div>
    </article>)}</div>
    {!snapshot.rows.length&&<p>Keine Kassenabrechnungsfälle für diese Krankenkasse vorhanden.</p>}
+   {selected.length>0&&<div className="batch-summary" aria-label="Auswahl für die Lieferung">
+    <strong>{insurers.find(insurer=>insurer.id===insurerId)?.name}</strong>
+    <span>{selected.length} {selected.length===1?'Rechnung':'Rechnungen'}</span>
+    <span>Kassenbetrag {euro(selected.reduce((total,row)=>total+Math.round(Number(row.insurerAmount)*100),0)/100)}</span>
+    {deliveryEmail&&<span>{deliveryEmail}</span>}
+   </div>}
    <div className="dta-export"><label><input type="checkbox" checked={confirmed} disabled={busy||!selected.length} onChange={e=>setConfirmed(e.target.checked)}/>Ich habe die Auswahl geprüft und möchte unverschlüsselte Testdateien herunterladen. Es erfolgt kein Versand.</label><button className="primary-button" disabled={busy||!confirmed||!selected.length||selected.length>100} onClick={exportFiles}><Download size={17}/>§302-Testexport erstellen</button></div>
    </>}
    {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>

@@ -60,8 +60,9 @@ Deno.serve(async req=>{
   if(context.records.length!==body.entries.length)return out(409,{error:'Auswahl gehört nicht vollständig zur Krankenkasse und zum Geschäftsbereich.'});
   for(const record of context.records){const entry=body.entries.find((e:any)=>e.id===record.billing.id);if(!entry||entry.fingerprint!==await dtaFingerprint(record,context.route))return out(409,{error:'Daten seit der Prüfung geändert. Neu laden und erneut auswählen.'});}
   // Server-derived snapshots only. Fail before allocating a durable reference.
-  createDta302(context,{reference:1,createdAt:new Date().toISOString(),mode:body.mode});
-  const run=await rpc('reserve_dta302_export',{...args,p_request:body.requestId,p_cases:body.entries.map((e:any)=>e.id),p_expected:context});
+  const exportContext=context.records.length>1?{...context,packaging:'grouped-test-v1'}:context;
+  createDta302(exportContext,{reference:1,createdAt:new Date().toISOString(),mode:body.mode});
+  const run=await rpc('reserve_dta302_export',{...args,p_request:body.requestId,p_cases:body.entries.map((e:any)=>e.id),p_expected:exportContext});
   return out(200,{id:run.id,...createDta302(run.context_snapshot,{reference:run.first_reference,createdAt:run.created_at})});
  }catch(e){return out(409,{error:e instanceof Error?e.message:'Kassenabrechnung fehlgeschlagen.'});}
 });
