@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { dta302MailRecipient } from '../../supabase/functions/_shared/dta302MailRoutes.js';
+import { dta302MailRecipient, dta302TestMailAllowed } from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { storeTestExport } from './storage.mjs';
@@ -74,7 +74,9 @@ createServer(async (req, res) => {
       return res.end(JSON.stringify(data));
     };
     const recipient = dta302MailRecipient(recipientIk);
-    const canSend = ['105313145', '107436557'].includes(recipientIk) && Boolean(recipient) && result.files.length === 1;
+    const payerIk = result.files[0]?.text?.match(/^UNB[^']*'UNH[^']*'FKT\+01\+\+\d{9}\+(\d{9})\+/)?.[1];
+    const canSend = Boolean(payerIk && recipient && dta302TestMailAllowed(recipientIk, payerIk))
+      && result.files.length === 1;
     if (mailAction === 'send-status') {
       return reply({recipient, canSend: canSend && process.env.ITSG_TEST_SEND === '1',
         status: existsSync(sentFile) ? 'submitted' : existsSync(attemptFile) ? 'unknown' : 'unsent'});
@@ -83,7 +85,7 @@ createServer(async (req, res) => {
       if (process.env.ITSG_TEST_SEND !== '1' || !process.env.ITSG_MAIL_PASSWORD_FILE) {
         return fail(503, 'Testversand ist am Server noch nicht eingerichtet.');
       }
-      if (!['105313145', '107436557'].includes(recipientIk) || !recipient) {
+      if (!payerIk || !recipient || !dta302TestMailAllowed(recipientIk, payerIk)) {
         return fail(422, 'Für diese Annahmestelle ist kein Testversand freigegeben.');
       }
       if (result.files.length !== 1) return fail(422, 'Für eine E-Mail ist genau ein Dateipaar erforderlich. Einen neuen gebündelten Testexport erstellen.');

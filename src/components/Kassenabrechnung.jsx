@@ -1,4 +1,4 @@
-import {dta302MailRecipient} from '../../supabase/functions/_shared/dta302MailRoutes.js';
+import {dta302MailRecipient,dta302TestMailAllowed} from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import {downloadKksSample} from '../data/kksSample.js';
 import {aokPresetFor} from '../../supabase/functions/_shared/aokContracts.js';
 import React,{useEffect,useRef,useState} from 'react';
@@ -122,6 +122,10 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    <p className="billing-review-note">{deliveryEmail
     ? <>Versandadresse der Annahmestelle <strong>{deliveryEmail}</strong></>
     : 'Für diese Annahmestelle ist keine Versandadresse hinterlegt.'}</p>
+   {deliveryEmail&&!dta302TestMailAllowed(snapshot.route?.recipientIk,snapshot.route?.payerIk)&&
+    <p className="billing-review-note">{snapshot.route?.payerIk==='104940005'
+      ? 'BARMER verarbeitet keine Testlieferungen.'
+      : 'Versandadresse geprüft. Testversand für diese Kasse noch nicht bestätigt.'}</p>}
    {phase!=='history'&&<>
    <details className="dta-setup" open={Boolean(snapshot.routeError)}><summary>Kassenanbindung & Tarifkennzeichen</summary><form onSubmit={saveRoute}>
     <p>IK der Krankenkasse: {insurers.find(i=>i.id===insurerId)?.ik_number||'Unter Kassen & Verträge ergänzen'}. Empfänger-IK und Kostenträger-IK aus der aktuellen Kostenträgerdatei übernehmen; Tarifkennzeichen aus dem Vertrag. Bei mehreren Tarifen getrennte Läufe vorbereiten.</p>
@@ -145,7 +149,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    </>}
    {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>savePair(run.id)}><ShieldCheck size={17}/>Geschützt ablegen</button>}{automaticStorage&&phase==='history'&&<>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>dispatchTestPair(run.id,false)}>Versandstatus prüfen</button>
-     {['da@dta.aok.de','inbox@tp5.arz-emmendingen.de'].includes(deliveryEmail)&&<button type="button" className="primary-button" disabled={busy} onClick={()=>dispatchTestPair(run.id,true)}>Testdateipaar versenden</button>}
+     {dta302TestMailAllowed(snapshot.route?.recipientIk,snapshot.route?.payerIk)&&<button type="button" className="primary-button" disabled={busy} onClick={()=>dispatchTestPair(run.id,true)}>Testdateipaar versenden</button>}
     </>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-test')}>Interne Testmail senden</button>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-status')}>Posteingang prüfen</button>
