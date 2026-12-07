@@ -109,14 +109,25 @@ nach SMTP werden im Exportordner gespeichert. Bei einem unklaren
 Versandstatus ist eine Prüfung erforderlich. Der Dienst wiederholt diese
 Lieferung nicht automatisch.
 
-### Echtlieferungen für offene BARMER-Originalrechnungen
+### Echtlieferungen für offene Originalrechnungen
 
 Die Migration für Echtlieferungen vor der neuen Edge Function einspielen.
 Die Freigabe `ITSG_REAL_EXPORT=1` an der Edge Function und
 `ITSG_REAL_SEND=1` für den ITSG-Container setzen. Die Einstellungen
 standardmäßig deaktiviert lassen. Den ITSG-Container erst aktivieren,
-wenn der zertifikatsgebundene Empfänger für BARMER (IK 104940005)
-überprüft ist.
+wenn die Annahmestellen-Zertifikate geprüft und eingerichtet sind. Vor einer
+neuen Echtlieferung prüft die App die hinterlegte Kassenroute, das
+physische Empfänger-IK und das Empfängerzertifikat.
+
+| Kasse | Kostenträger-IK | Empfänger-IK |
+|---|---|---|
+| AOK Hessen | 105313145 | 105810615 |
+| BARMER | 104940005 | 104940005 |
+| DAK | 105830016 | 107436557 |
+| hkk | 103170002 | 107436557 |
+| TK | 101575519 | 661430035 |
+| HEK | 101570104 | 661430035 |
+| KKH | 102171012 | 104593971 |
 
 Die Administration legt genau eine bestehende offene Originalrechnung
 als Echtlieferung an. Der Mailversand erfolgt erst nach einer zweiten,

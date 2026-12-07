@@ -1,3 +1,4 @@
+import {dta302RealMailAllowed} from '../_shared/dta302MailRoutes.js';
 import {createClient} from 'npm:@supabase/supabase-js@2.117.2';
 import {createDta302,createDta302RealFile,inspectContext,normalizeRoute,metadataDefaults,dtaFingerprint,DTA_RELEASE} from '../_shared/dta302.js';
 const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
@@ -46,6 +47,15 @@ Deno.serve(async req=>{
    return out(200,exportResponse(run));
   }
   if(!uuid(body.insurerId))return out(400,{error:'Krankenkasse auswählen.'});
+  if(body.action==='real_route'){
+   if(member.role!=='admin'||Deno.env.get('ITSG_REAL_EXPORT')!=='1')return out(403,{error:'Echtexport ist für diese Anmeldung nicht aktiviert.'});
+   const {data:route,error}=await db.from('dta302_routes').select('config')
+    .eq('business_unit_id',unit.id).eq('insurer_id',body.insurerId).maybeSingle();
+   if(error||!dta302RealMailAllowed(route?.config?.recipientIk,route?.config?.payerIk)){
+    return out(422,{error:'Keine passende geprüfte Echtversandroute hinterlegt.'});
+   }
+   return out(200,{payerIk:route.config.payerIk,recipientIk:route.config.recipientIk});
+  }
   const args={p_unit:unit.id,p_actor:actor,p_insurer:body.insurerId};
   if(body.action==='save_route'){
    if(member.role!=='admin')return out(403,{error:'Nur Administration darf die Kassenanbindung ändern.'});
@@ -75,9 +85,9 @@ Deno.serve(async req=>{
    if(error)throw Error('Exportverlauf konnte nicht geladen werden.');
    const report=inspectContext(context);
    await Promise.all(report.rows.map(async(row:any,index:number)=>{row.fingerprint=await dtaFingerprint(context.records[index],context.route)}));
-   return out(200,{...report,route:context.route,runs,canConfigure:member.role==='admin',canCreateReal:member.role==='admin'&&Deno.env.get('ITSG_REAL_EXPORT')==='1'&&context.route?.payerIk==='104940005'&&context.route?.recipientIk==='104940005',release:DTA_RELEASE});
+   return out(200,{...report,route:context.route,runs,canConfigure:member.role==='admin',canCreateReal:member.role==='admin'&&Deno.env.get('ITSG_REAL_EXPORT')==='1'&&dta302RealMailAllowed(context.route?.recipientIk,context.route?.payerIk),release:DTA_RELEASE});
   }
-  if(real&&(context.route?.payerIk!=='104940005'||context.route?.recipientIk!=='104940005'))return out(422,{error:'Echtlieferungen sind derzeit nur für die bestätigte BARMER-Route vorbereitet.'});
+  if(real&&!dta302RealMailAllowed(context.route?.recipientIk,context.route?.payerIk))return out(422,{error:'Keine passende geprüfte Echtversandroute hinterlegt.'});
   if(context.records.length!==body.entries.length)return out(409,{error:'Auswahl gehört nicht vollständig zur Krankenkasse und zum Geschäftsbereich.'});
   for(const record of context.records){const entry=body.entries.find((e:any)=>e.id===record.billing.id);if(!entry||entry.fingerprint!==await dtaFingerprint(record,context.route))return out(409,{error:'Daten seit der Prüfung geändert. Neu laden und erneut auswählen.'});}
   // Server-derived snapshots only. Fail before allocating a durable reference.

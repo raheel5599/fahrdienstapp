@@ -63,6 +63,8 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   if(!window.confirm(`Echtlieferung für Rechnung ${row.invoiceNumber} vorbereiten? Es wird noch keine Mail gesendet.`))return;
   setBusy(true);setError('');setNotice('');
   try {
+   const readiness=await requestItsgTestAction(insurerId,'real-ready');
+   if(readiness.ready!==true)throw Error('Echtversand für diese Kasse noch nicht eingerichtet.');
    if(request.current?.mode!=='real'){
     request.current={mode:'real',id:crypto.randomUUID(),entries:[{id:row.id,fingerprint:row.fingerprint}]};
    }

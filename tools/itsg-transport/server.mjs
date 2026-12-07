@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { dta302MailRecipient, dta302TestMailAllowed } from '../../supabase/functions/_shared/dta302MailRoutes.js';
+import { dta302MailRecipient, dta302RealMailAllowed, dta302TestMailAllowed } from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { storeTestExport } from './storage.mjs';
@@ -16,9 +16,6 @@ const { supabaseUrl, supabasePublishableKey, ...routing } = JSON.parse(
 const upstream = new URL('/functions/v1/manage-dta302', supabaseUrl);
 if (upstream.protocol !== 'https:' || !supabasePublishableKey) throw Error('Supabase HTTPS und Publishable Key erforderlich.');
 const identities = loadIdentities(directory, routing);
-if (process.env.ITSG_REAL_SEND === '1' && !identities.has('104940005')) {
-  throw Error('Für den Echtversand fehlt die bestätigte BARMER-Zertifikatszuordnung.');
-}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const run = promisify(execFile);
@@ -30,7 +27,7 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: message }));
   };
-  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|(?:real-)?(?:store|send|send-status)))?$/.exec(req.url ?? '');
+  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|real-ready|(?:real-)?(?:store|send|send-status)))?$/.exec(req.url ?? '');
   const [, id, action] = match ?? [];
   const real = action?.startsWith('real-') ?? false;
   const mailAction = real ? action.slice(5) : action;
@@ -46,11 +43,27 @@ createServer(async (req, res) => {
     const response = await fetch(upstream, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { authorization, apikey: supabasePublishableKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'download', id, mode, forDispatch: real && mailAction === 'send', businessUnitCode: 'fahrdienst' }),
+      body: JSON.stringify(action === 'real-ready'
+        ? { action: 'real_route', insurerId: id, businessUnitCode: 'fahrdienst' }
+        : { action: 'download', id, mode, forDispatch: real && mailAction === 'send', businessUnitCode: 'fahrdienst' }),
     });
-    if (!response.ok) return fail([401, 403, 404].includes(response.status) ? response.status : 502,
+    if (!response.ok) return fail([401, 403, 404, 409, 422].includes(response.status) ? response.status : 502,
       'Der gespeicherte §302-Testexport konnte nicht geladen werden.');
     const result = await response.json();
+    if (action === 'real-ready') {
+      if (process.env.ITSG_REAL_SEND !== '1' || !process.env.ITSG_MAIL_PASSWORD_FILE || !process.env.ITSG_STORAGE_DIRECTORY) {
+        return fail(503, 'Echtversand, Postfach oder Ablage ist am Server noch nicht eingerichtet.');
+      }
+      const identity = identities.get(result.recipientIk);
+      if (!dta302RealMailAllowed(result.recipientIk, result.payerIk) ||
+        identity?.recipientPhysicalIk !== result.recipientIk ||
+        !identity.recipient.subject.split('\n').includes('OU=IK' + result.recipientIk) ||
+        Date.parse(identity.recipient.validFrom)>Date.now() || Date.parse(identity.recipient.validTo)<Date.now()) {
+        return fail(422, 'Empfängerzertifikat oder physisches Empfänger-IK der Kasse fehlt oder ist ungültig.');
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ready: true }));
+    }
     if (result.id !== id || result.mode !== mode || !Array.isArray(result.files) ||
         result.files.length < 1 || result.files.length > 100) {
       return fail(422, 'Der gespeicherte Export ist kein unterstützter Testlauf.');
@@ -82,7 +95,7 @@ createServer(async (req, res) => {
     const recipient = dta302MailRecipient(recipientIk);
     const payerIk = result.files[0]?.text?.match(/^UNB[^']*'UNH[^']*'FKT\+01\+\+\d{9}\+(\d{9})\+/)?.[1];
     const approvedRoute = real
-      ? payerIk === '104940005' && recipientIk === '104940005'
+      ? dta302RealMailAllowed(recipientIk, payerIk) && identities.get(recipientIk).recipientPhysicalIk === recipientIk && identities.get(recipientIk).recipient.subject.split('\n').includes('OU=IK' + recipientIk)
       : dta302TestMailAllowed(recipientIk, payerIk);
     const enabled = process.env[real ? 'ITSG_REAL_SEND' : 'ITSG_TEST_SEND'] === '1';
     const canSend = Boolean(payerIk && recipient && approvedRoute)
