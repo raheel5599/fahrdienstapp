@@ -18,7 +18,7 @@ async function validateOwnInvoice(db:any,unitId:string,org:string,c:any,trip:any
        if(current.review.length||tariffFingerprint(current.lines)!==tariffFingerprint(c.tariff_breakdown)||current.gross!==cash(c.gross_amount))throw Error("Tarifpositionen zuerst neu berechnen.");
      }
      const {data:insurance}=await db.from("customer_insurances").select("*").eq("id",c.insurance_id).eq("customer_id",c.customer_id).maybeSingle();
-     const own=calculateOwnShare({gross:c.gross_amount,insurance,date:trip.service_date});
+     const own=calculateOwnShare({gross:c.gross_amount,insurance,date:trip.service_date,positionCode:c.position_code,lines:c.tariff_breakdown||[]});
      if(!insuranceValidOn(insurance,trip.service_date)||own.amount!==cash(c.own_share_amount)||cash(c.insurer_amount)!==cash(c.gross_amount-own.amount))throw Error("Versicherung oder Eigenanteil geändert. Neu berechnen.");
    }
 }
@@ -121,7 +121,7 @@ Deno.serve(async(req)=>{
    const {gross,base,kmRate:rate,waiting,surcharge}=tariff;
    if(contract?.tariff_lines!=null)pos=tariff.lines.find(l=>l.kind==='km')?.template||tariff.lines[0]?.template||null;
    const billingPosition=composeBillingPosition(pos,treatment);
-   const copay=calculateOwnShare({gross,insurance,date:trip.service_date});
+   const copay=calculateOwnShare({gross,insurance,date:trip.service_date,positionCode:pos,lines:tariff.lines});
    const own=copay.amount;
    if(/^5148/.test(String(pos||""))&&body.confirmedOwnShare!=null&&String(body.confirmedOwnShare).trim()!==""){
      const entered=Number(body.confirmedOwnShare);
@@ -177,7 +177,7 @@ Deno.serve(async(req)=>{
      if(current.review.length||tariffFingerprint(current.lines)!==tariffFingerprint(c.tariff_breakdown)||current.gross!==cash(c.gross_amount))return out(409,{error:"Tarifpositionen wurden geändert oder fehlen. Fahrt zuerst neu berechnen."});
    }
    const {data:insurance}=await db.from("customer_insurances").select("*").eq("id",c.insurance_id).eq("customer_id",c.customer_id).maybeSingle();
-   const own=calculateOwnShare({gross:c.gross_amount,insurance,date:trip.service_date});
+   const own=calculateOwnShare({gross:c.gross_amount,insurance,date:trip.service_date,positionCode:c.position_code,lines:c.tariff_breakdown||[]});
    if(!insuranceValidOn(insurance,trip.service_date)||own.amount!==cash(c.own_share_amount)||cash(c.insurer_amount)!==cash(c.gross_amount-own.amount))return out(409,{error:"Versicherung oder Eigenanteil geändert. Fahrt neu berechnen."});
    if(!composeBillingPosition(c.position_code,c.treatment_code)||composeBillingPosition(c.position_code,c.treatment_code)!==c.billing_position)return out(409,{error:"Positionsnummer zuerst vollständig prüfen."});
    if(c.invoice_id)return out(409,{error:"Rechnung bereits vorhanden."}); if(c.billing_status!=="ready")return out(409,{error:"Abrechnungsfall zuerst vollständig prüfen."}); if(!c.insurer_id||cash(c.insurer_amount)<=0)return out(400,{error:"Kein Kassenbetrag vorhanden."});
