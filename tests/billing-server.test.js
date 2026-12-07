@@ -15,9 +15,11 @@ const group={id:'group',business_unit_id:unit,active:true,contract_scope:'group'
 function database(contracts=[]){
  const rows={billing_profiles:[{business_unit_id:unit,company_name:'Testunternehmen',street:'Teststraße 1',postal_code:'12345',city:'Teststadt'}],app_profiles:[{id:'user',organization_id:org,active:true}],business_units:[{id:unit,organization_id:org,code:'fahrdienst',active:true}],memberships:[{user_id:'user',business_unit_id:unit,active:true,role:'admin'}],health_insurers:[{id:'tk',name:'Techniker',organization_id:org,active:true}],payer_contracts:contracts.map(c=>structuredClone(c)),customer_insurances:[{id:'insurance',customer_id:'customer',exempt:false}],trips:[{id:'trip',business_unit_id:unit,customer_id:'customer',service_date:day,trip_type:'Dialyse',status:'abgeschlossen',from_address:'A',to_address:'B'}],customer_business_units:[{business_unit_id:unit,customer_id:'customer'}],customers:[{id:'customer',active:true,first_name:'Test',last_name:'Patient'}],contract_rates:[{contract_id:'group',active:true,position_code:'5130XX',sort_order:0}],trip_billing_cases:[{id:'case',trip_id:'trip',customer_id:'customer',business_unit_id:unit,insurance_id:'insurance',insurer_id:'tk',contract_id:'group',billing_status:'ready',payer_type:'insurer',invoice_id:null,copay_rule_version:1,gross_amount:33.9,own_share_amount:5,billable_km:15,insurer_amount:28.9,tariff_breakdown:tariffRules.calculateTariff(group,[],{date:day,km:15,positionCode:'5130XX',treatmentCode:'52'}).lines,position_code:'5130XX',treatment_code:'52',billing_position:'513052'}]};
  const writes=[];
- const db={async rpc(name,args){writes.push({rpc:name,args});if(name==='issue_case_finance_invoice'){writes.push({table:'invoices',insert:{...args.p_header,issuer_snapshot:args.p_header.issuerSnapshot}});writes.push({table:'invoice_items',insert:args.p_items});writes.push({table:'trip_billing_cases',patch:{billing_status:'invoiced'}});}return {data:{ok:true,id:'new',invoiceNumber:'RE-TEST'},error:null};},auth:{getUser:async()=>({data:{user:{id:'user'}}})},from(table){let filters=[],single=false,patch=null,insert=null,upsertOptions=null;
+ const reads=[];
+ const documentReview={caseId:'case',complete:true,issues:[]};
+ const db={async rpc(name,args){if(name==='billing_document_report'){reads.push({rpc:name,args});return {data:[documentReview],error:null};}writes.push({rpc:name,args});if(name==='issue_case_finance_invoice'){writes.push({table:'invoices',insert:{...args.p_header,issuer_snapshot:args.p_header.issuerSnapshot}});writes.push({table:'invoice_items',insert:args.p_items});writes.push({table:'trip_billing_cases',patch:{billing_status:'invoiced'}});}return {data:{ok:true,id:'new',invoiceNumber:'RE-TEST'},error:null};},auth:{getUser:async()=>({data:{user:{id:'user'}}})},from(table){let filters=[],single=false,patch=null,insert=null,upsertOptions=null;
  const q={is(k,v){filters.push(r=>(r[k]??null)===v);return q},or(){return q},ilike(k,v){filters.push(r=>String(r[k]).toLowerCase()===String(v).toLowerCase());return q},select(){return q},eq(k,v){filters.push(r=>r[k]===v);return q},not(k,op,v){filters.push(r=>r[k]!==v);return q},order(){return q},limit(){return q},maybeSingle(){single=true;return q},single(){single=true;return q},update(v){patch=v;return q},upsert(v,options){insert=v;upsertOptions=options;return q},insert(v){insert=v;return q},delete(){return q},then(resolve,reject){try{let data=(rows[table]||[]).filter(r=>filters.every(f=>f(r)));if(patch){writes.push({table,patch});data=data.map(r=>Object.assign(r,patch));}if(insert){writes.push({table,insert,upsertOptions});data=[{id:'new',document_seq:1,...insert}];}return Promise.resolve({data:single?data[0]||null:data,error:null}).then(resolve,reject);}catch(e){return Promise.reject(e).then(resolve,reject)}}};return q}};
- return {db,writes,rows};
+ return {db,writes,reads,rows,documentReview};
 }
 async function handler(name,db){const source=fs.readFileSync(`supabase/functions/${name}/index.ts`,'utf8').replace(/^import .*;\n/gm,'');const {code}=await transform(source,{loader:'ts'});let handle;const Deno={env:{get:()=> 'test'},serve:f=>handle=f};new Function('Deno','createClient',...Object.keys(rules),code)(Deno,()=>db,...Object.values(rules));return handle;}
 async function call(name,setup,body){const handle=await handler(name,setup.db);const response=await handle(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({businessUnitCode:'fahrdienst',caseId:'case',...body})}));return {status:response.status,body:await response.json()};}
@@ -132,8 +134,8 @@ test('ZAD register derives unit and actor from authentication and requires actua
 });
 test('document review requires confirmation, derives actor/unit and rejects driver inspection',async()=>{
  const s=database();let r=await call('manage-finance',s,{action:'save_billing_document_check',selection:{}});assert.equal(r.status,400);assert.equal(s.writes.length,0);
- r=await call('manage-finance',s,{action:'inspect_billing_documents',caseIds:['case']});assert.equal(r.status,200);assert.equal(s.writes[0].args.p_actor,'user');assert.equal(s.writes[0].args.p_unit,'unit');
- r=await call('manage-finance',s,{action:'save_billing_document_check',confirmed:true,selection:{approvalRequired:false,note:'Testvermerk'},versions:{}});assert.equal(r.status,200);assert.equal(s.writes[1].rpc,'save_billing_document_check');
+ r=await call('manage-finance',s,{action:'inspect_billing_documents',caseIds:['case']});assert.equal(r.status,200);assert.equal(s.reads[0].args.p_actor,'user');assert.equal(s.reads[0].args.p_unit,'unit');
+ r=await call('manage-finance',s,{action:'save_billing_document_check',confirmed:true,selection:{approvalRequired:false,note:'Testvermerk'},versions:{}});assert.equal(r.status,200);assert.equal(s.writes[0].rpc,'save_billing_document_check');
  s.rows.memberships[0].role='driver';assert.equal((await call('manage-finance',s,{action:'inspect_billing_documents',caseIds:['case']})).status,403);
 });
 test('insurer payment register requires actual confirmation and scopes authenticated actor',async()=>{
@@ -283,4 +285,13 @@ test('taxi profile saves independently and drives manual and automatic taxi invo
  const billed=await call('manage-trip-billing',setup,{action:'invoice'});
  assert.equal(billed.status,200);
  assert.equal(setup.writes.find(w=>w.rpc==='issue_case_finance_invoice').args.p_header.issuerSnapshot.street,'Taxistraße 1');
+});
+
+test('an otherwise ready insurer case cannot issue a claim before document review',async()=>{
+ const setup=database([group]);
+ Object.assign(setup.documentReview,{complete:false,issues:['Transportnachweis fehlt.']});
+ const result=await call('manage-trip-billing',setup,{action:'invoice'});
+ assert.equal(result.status,409);
+ assert.equal(result.body.error,'Transportnachweis fehlt.');
+ assert.equal(setup.writes.length,0);
 });
