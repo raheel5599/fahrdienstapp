@@ -48,13 +48,13 @@ export async function downloadItsgTestPair(id) {
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-export async function checkItsgMailbox(id, action) {
+export async function requestItsgTestAction(id, action) {
  const {data:{session}}=await supabase.auth.getSession();
- if(!session?.access_token)throw Error('Für den Mailtest bitte erneut anmelden.');
+ if(!session?.access_token)throw Error('Für diese ITSG-Aktion bitte erneut anmelden.');
  const response=await fetch('/api/itsg/test/'+encodeURIComponent(id)+'/'+action,{
   method:'POST',headers:{Authorization:'Bearer '+session.access_token},
  });
  const result=await response.json().catch(()=>null);
- if(!response.ok||!result)throw Error(result?.error||'ITSG-Mailtest nicht erreichbar.');
+ if(!response.ok||!result)throw Error(result?.error||'ITSG-Dienst nicht erreichbar.');
  return result;
 }

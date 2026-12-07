@@ -86,3 +86,18 @@ sucht schreibgeschützt nach der internen Nachricht zu dieser Exportreferenz.
 
 Die vorhandene VPN-Route für `/api/itsg/test/*` muss auch die beiden
 Unterpfade `mail-test` und `mail-status` weiterleiten.
+
+### Geschützte Ablage der Testdateipaare
+
+Auf dem Host ein eigenes, privates Datenverzeichnis anlegen, zum Beispiel
+`sudo install -d -m 0700 -o 1000 -g 1000 /var/lib/tariq-itsg-deliveries`.
+Das Verzeichnis beschreibbar nach `/var/lib/itsg-deliveries` in den
+ITSG-Container mounten und `ITSG_STORAGE_DIRECTORY=/var/lib/itsg-deliveries`
+setzen. Das Verzeichnis liegt außerhalb des Webroots. Das Zertifikatsverzeichnis
+bleibt ein separater, schreibgeschützter Mount.
+
+**Geschützt ablegen** erzeugt die Nutzdatei und die .AUF-Datei im Ordner
+`<Empfänger-IK>/<Export-ID>/`. Die Ablage enthält ausschließlich signierte,
+verschlüsselte Nutzdaten, den standardmäßig unverschlüsselten Auftragssatz
+und Prüfsummen. Ein erneuter Abruf nutzt dieselben Bytes. Der Abruf setzt
+die bestehende Exportberechtigung voraus. Die Ablage löst keinen Versand aus.

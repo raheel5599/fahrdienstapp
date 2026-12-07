@@ -3,8 +3,9 @@ import {downloadKksSample} from '../data/kksSample.js';
 import {aokPresetFor} from '../../supabase/functions/_shared/aokContracts.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {CheckCircle2,Download,FileWarning,RefreshCw,Save,ShieldCheck,X} from 'lucide-react';
-import {dta302Api,downloadDta302,downloadItsgTestPair,checkItsgMailbox} from '../data/dta302.js';
+import {dta302Api,downloadDta302,downloadItsgTestPair,requestItsgTestAction} from '../data/dta302.js';
 import {berlinDate} from '../../supabase/functions/_shared/dta302.js';
+const automaticStorage=import.meta.env.VITE_ITSG_TRANSPORT==='1';
 const emptyRoute={payerIk:'',recipientIk:'',tariff:'',source:'',verifiedOn:'',contractId:''};
 const euro=value=>value==null||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const labels={insuranceNumber:'Versichertennummer',insuranceStatus:'Versichertenstatus (5 Stellen)',prescriptionDate:'Verordnungsdatum',bsnr:'Betriebsstättennummer',lanr:'Arztnummer',approvalNumber:'Genehmigungsnummer',approvalDate:'Genehmigungsdatum'};
@@ -36,7 +37,20 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   try{
    if(!request.current)request.current={id:crypto.randomUUID(),entries:selected.map(r=>({id:r.id,fingerprint:r.fingerprint}))};
    const result=await api.export(insurerId,request.current.entries,request.current.id);
-   download(result);setSelection([]);await refresh();setNotice(`${result.count} Testdatei(en) erstellt und im Exportverlauf gespeichert. Noch nicht versandt.`);
+   if(!automaticStorage)download(result);
+   setSelection([]);
+   await refresh();
+   if(automaticStorage){
+    setBusy(true);
+    try {
+     await storePair(result.id);
+     setNotice('Testexport erstellt und das ITSG-Dateipaar geschützt auf dem Server abgelegt.');
+    } catch(e) {
+     setError(`Der Testexport ist gespeichert. Ablage unter „Versand & Rückmeldungen“ wiederholen. ${e.message}`);
+    }
+   }else{
+    setNotice(`${result.count} Testdatei(en) erstellt und im Exportverlauf gespeichert. Noch nicht versandt.`);
+   }
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
  async function repeat(id){setBusy(true);setError('');try{download(await api.download(id));}catch(e){setError(e.message)}finally{setBusy(false)}}
@@ -45,10 +59,22 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   try{await downloadItsgTestPair(id);setNotice('Verschlüsseltes Testdateipaar heruntergeladen. Noch nicht versandt.');}
   catch(e){setError(e.message)}finally{setBusy(false)}
  }
+ async function storePair(id) {
+  const result=await requestItsgTestAction(id,'store');
+  if(result.stored!==true)throw Error('Die Dateiablage wurde nicht bestätigt.');
+ }
+ async function savePair(id) {
+  setBusy(true);setError('');setNotice('');
+  try {
+   await storePair(id);
+   setNotice('ITSG-Testdateipaar geschützt auf dem Server gespeichert.');
+  } catch(e) {setError(e.message)}
+  finally {setBusy(false)}
+ }
  async function testMailbox(id, action) {
   setBusy(true);setError('');setNotice('');
   try {
-   const result=await checkItsgMailbox(id,action);
+   const result=await requestItsgTestAction(id,action);
    setNotice(action==='mail-test'
     ? 'IONOS hat die interne Testmail angenommen.'
     : result.received
@@ -99,9 +125,9 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
     <span>Kassenbetrag {euro(selected.reduce((total,row)=>total+Math.round(Number(row.insurerAmount)*100),0)/100)}</span>
     {deliveryEmail&&<span>{deliveryEmail}</span>}
    </div>}
-   <div className="dta-export"><label><input type="checkbox" checked={confirmed} disabled={busy||!selected.length} onChange={e=>setConfirmed(e.target.checked)}/>Ich habe die Auswahl geprüft und möchte unverschlüsselte Testdateien herunterladen. Es erfolgt kein Versand.</label><button className="primary-button" disabled={busy||!confirmed||!selected.length||selected.length>100} onClick={exportFiles}><Download size={17}/>§302-Testexport erstellen</button></div>
+   <div className="dta-export"><label><input type="checkbox" checked={confirmed} disabled={busy||!selected.length} onChange={e=>setConfirmed(e.target.checked)}/>{automaticStorage?'Ich habe die Auswahl geprüft. Das ITSG-Testdateipaar wird geschützt auf dem Server abgelegt.':'Ich habe die Auswahl geprüft und möchte unverschlüsselte Testdateien herunterladen. Es erfolgt kein Versand.'}</label><button className="primary-button" disabled={busy||!confirmed||!selected.length||selected.length>100} onClick={exportFiles}>{automaticStorage?<ShieldCheck size={17}/>:<Download size={17}/>}§302-Testexport erstellen</button></div>
    </>}
-   {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>
+   {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>savePair(run.id)}><ShieldCheck size={17}/>Geschützt ablegen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-test')}>Interne Testmail senden</button>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-status')}>Posteingang prüfen</button>
     </>}</div>):<p>Noch keine Testexporte erstellt.</p>}</div>}
