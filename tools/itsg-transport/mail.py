@@ -8,6 +8,7 @@ import sys
 from email.message import EmailMessage
 from email.policy import SMTP
 from pathlib import Path
+from feedback import read_feedback
 
 ADDRESS = "abrechnung@taxi5599.de"
 SENDER_IK = "600637496"
@@ -41,6 +42,15 @@ def main():
             if status != "OK":
                 raise RuntimeError("Search failed")
         print(json.dumps({"received": bool(matches[0].strip())}))
+    elif action == "feedback":
+        recipient, transfer_name, recipient_ik, since, unique = delivery
+        with imaplib.IMAP4_SSL("imap.ionos.de", 993, ssl_context=tls, timeout=10) as imap:
+            imap.login(ADDRESS, password)
+            status, _ = imap.select("INBOX", readonly=True)
+            if status != "OK":
+                raise RuntimeError("INBOX unavailable")
+            result = read_feedback(imap, export_id, recipient, transfer_name, recipient_ik, since, unique == "1")
+        print(json.dumps(result))
     elif action == "mail-test":
         message = build_pair_message(
             ADDRESS, "MUSTER-NICHT-SENDEN",

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { dta302MailRecipient, dta302RealMailAllowed, dta302TestMailAllowed } from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { storeTestExport } from './storage.mjs';
 import { zipSync } from 'fflate';
 import { createTestPair, createRealPair, loadIdentities } from './pair.mjs';
@@ -19,6 +19,8 @@ const identities = loadIdentities(directory, routing);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const run = promisify(execFile);
+const feedbackLookups = new Map();
+const feedbackCache = new Map();
 const mailScript = fileURLToPath(new URL('./mail.py', import.meta.url));
 
 createServer(async (req, res) => {
@@ -27,7 +29,7 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: message }));
   };
-  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|real-ready|(?:real-)?(?:store|send|send-status)))?$/.exec(req.url ?? '');
+  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|real-ready|(?:real-)?(?:store|send|send-status|feedback)))?$/.exec(req.url ?? '');
   const [, id, action] = match ?? [];
   const real = action?.startsWith('real-') ?? false;
   const mailAction = real ? action.slice(5) : action;
@@ -79,7 +81,7 @@ createServer(async (req, res) => {
       }
     }
     const storageRoot = process.env.ITSG_STORAGE_DIRECTORY;
-    if (['store', 'send', 'send-status'].includes(mailAction) && !storageRoot) return fail(503, 'Die geschützte Dateiablage ist noch nicht eingerichtet.');
+    if (['store', 'send', 'send-status', 'feedback'].includes(mailAction) && !storageRoot) return fail(503, 'Die geschützte Dateiablage ist noch nicht eingerichtet.');
     const recipientIks = new Set(result.files.map(file => file.text?.split("'", 1)[0].split('+')[3]));
     const [recipientIk] = recipientIks;
     if (recipientIks.size !== 1 || !identities.has(recipientIk)) {
@@ -100,6 +102,44 @@ createServer(async (req, res) => {
     const enabled = process.env[real ? 'ITSG_REAL_SEND' : 'ITSG_TEST_SEND'] === '1';
     const canSend = Boolean(payerIk && recipient && approvedRoute)
       && result.files.length === 1;
+    if (mailAction === 'feedback') {
+      if (!existsSync(sentFile)) return reply({status: 'not_sent'});
+      if (!recipient || result.files.length !== 1 || !process.env.ITSG_MAIL_PASSWORD_FILE) {
+        return fail(422, 'Für diese Lieferung kann das Postfach nicht geprüft werden.');
+      }
+      const {physicalName} = result.files[0];
+      if (!/^[TE]SOL0\d{3}$/.test(physicalName)) return fail(422, 'Ungültige Transfernummer.');
+      const cached = feedbackCache.get(id);
+      if (cached?.expires > Date.now()) return reply(cached.result);
+
+      let lookup = feedbackLookups.get(id);
+      if (!lookup) {
+        if (feedbackLookups.size >= 3) return fail(503, 'Postfachabgleich momentan ausgelastet.');
+        const since = readFileSync(existsSync(attemptFile) ? attemptFile : sentFile, 'utf8');
+        const hasDuplicate = readdirSync(join(storageRoot, recipientIk), {withFileTypes: true}).some(entry => {
+          if (!entry.isDirectory() || entry.name === id || !uuid.test(entry.name)) return false;
+          const previous = join(storageRoot, recipientIk, entry.name);
+          return existsSync(join(previous, 'smtp-attempt')) && existsSync(join(previous, physicalName));
+        });
+        lookup = run('python3', [mailScript, 'feedback', id, recipient, physicalName,
+          recipientIk, since, hasDuplicate ? '0' : '1'], {timeout: 26000, maxBuffer: 16384})
+          .then(({stdout}) => {
+            const result = JSON.parse(stdout);
+            for (const [key, entry] of feedbackCache) {
+              if (entry.expires <= Date.now()) feedbackCache.delete(key);
+            }
+            feedbackCache.set(id, {result, expires: Date.now() + 55000});
+            return result;
+          })
+          .finally(() => feedbackLookups.delete(id));
+        feedbackLookups.set(id, lookup);
+      }
+      try {
+        return reply(await lookup);
+      } catch {
+        return fail(502, 'Rückmeldungen konnten nicht aus dem Abrechnungspostfach gelesen werden.');
+      }
+    }
     if (mailAction === 'send-status') {
       return reply({recipient, canSend: canSend && enabled, invoiceNumber: result.files[0].invoiceNumber, mode,
         status: existsSync(sentFile) ? 'submitted' : existsSync(attemptFile) ? 'unknown' : 'unsent'});

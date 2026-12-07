@@ -1,3 +1,4 @@
+import DtaFeedback from './DtaFeedback.jsx';
 import bkkRoutes from '../data/bkkTp5Routes.json';
 import {dta302MailRecipient,dta302TestMailAllowed} from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import {downloadKksSample} from '../data/kksSample.js';
@@ -128,6 +129,33 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
  }
  function field(key,value){setTarget(t=>({...t,metadata:{...t.metadata,[key]:value}}))}
  function addressField(side,key,value){setTarget(t=>({...t,metadata:{...t.metadata,[side]:{...t.metadata[side],[key]:value}}}))}
+ const [feedbackByRun,setFeedbackByRun]=useState({});
+ const feedbackRuns=snapshot?.runs;
+ useEffect(()=>{
+  if(!automaticStorage||phase!=='history'||!feedbackRuns?.length)return;
+  let active=true;
+  let offset=0;
+  let timer;
+  async function poll(){
+   if(document.visibilityState==='visible'){
+    const runs=feedbackRuns.slice(offset,offset+5);
+    for(const run of runs){
+     if(!active)return;
+     let feedback;
+     try {
+      feedback=await requestItsgTestAction(run.id,run.mode==='real'?'real-feedback':'feedback');
+     } catch {
+      feedback={status:'unavailable'};
+     }
+     if(active)setFeedbackByRun(previous=>({...previous,[run.id]:feedback}));
+    }
+    offset=offset+5>=feedbackRuns.length?0:offset+5;
+   }
+   if(active)timer=setTimeout(poll,60000);
+  }
+  poll();
+  return()=>{active=false;clearTimeout(timer)};
+ },[phase,feedbackRuns]);
  const eligible=snapshot?.rows.filter(r=>!r.reason)||[];
  const deliveryEmail=snapshot?.routeError?null:dta302MailRecipient(snapshot?.route?.recipientIk);
  return <section className="batch-panel dta-page">
@@ -189,10 +217,11 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    </>}
    {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=>run.mode==='real'?<div className="dta-history-row" key={run.id}>
     <span><b>Echtlieferung · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span>
+    <DtaFeedback feedback={feedbackByRun[run.id]}/>
     <button type="button" className="secondary-button" disabled={busy} onClick={()=>savePair(run.id,'real')}>Ablage wiederholen</button>
     <button type="button" className="secondary-button" disabled={busy} onClick={()=>dispatchPair(run.id,false,'real')}>Versandstatus prüfen</button>
     <button type="button" className="primary-button" disabled={busy} onClick={()=>dispatchPair(run.id,true,'real')}>Echtlieferung versenden</button>
-   </div>:<div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>savePair(run.id)}><ShieldCheck size={17}/>Geschützt ablegen</button>}{automaticStorage&&phase==='history'&&<>
+   </div>:<div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><DtaFeedback feedback={feedbackByRun[run.id]}/><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>savePair(run.id)}><ShieldCheck size={17}/>Geschützt ablegen</button>}{automaticStorage&&phase==='history'&&<>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>dispatchPair(run.id,false)}>Versandstatus prüfen</button>
      {dta302TestMailAllowed(snapshot.route?.recipientIk,snapshot.route?.payerIk)&&<button type="button" className="primary-button" disabled={busy} onClick={()=>dispatchPair(run.id,true)}>Testdateipaar versenden</button>}
     </>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>
