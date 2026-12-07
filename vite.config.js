@@ -1,8 +1,32 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+
+const resolvePackage = createRequire(import.meta.url).resolve;
+const invoiceEngine = 'virtual:company-invoice-engine';
+
+function companyInvoiceEngine() {
+  return {
+    name: 'company-invoice-engine',
+    resolveId(id) {
+      if (id === invoiceEngine) return '\0' + id;
+    },
+    async load(id) {
+      if (id !== '\0' + invoiceEngine) return;
+      const script = await readFile(resolvePackage('@e-invoice-eu/core/dist/e-invoice-eu.min.js'), 'utf8');
+      // The pinned UMD build passes require into its Web Crypto helper, even in browsers.
+      return [
+        'const module = { exports: {} }; const exports = module.exports; const require = undefined;',
+        script.replace(/\n?\/\/# sourceMappingURL=.*$/m, ''),
+        'export const InvoiceService = module.exports.InvoiceService;'
+      ].join('\n');
+    }
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), companyInvoiceEngine()],
   server: {
     host: '0.0.0.0'
   }
