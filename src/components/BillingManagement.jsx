@@ -50,7 +50,12 @@ export default function BillingManagement({data,financeData,onFinanceRefresh,cli
  const activeContract=selected?chooseContract(data.contracts||[],insurerById[selected.insurer_id],billingTrip.service_date,billingContractId||selected.contract_id,tripServiceType(billingTrip)):null;
  const availableContracts=selected?(data.contracts||[]).filter(c=>validOn(c,billingTrip.service_date)&&(c.service_type||'standard')===tripServiceType(billingTrip)&&c.insurer_id===selected.insurer_id):[];
  useEffect(()=>{setBillingContractId(selected?.contract_id||'');setBillingPosition(selected?.position_code||'')},[selected?.id]);
- const totals=useMemo(()=>({review:data.cases.filter(x=>x.billing_status==='review').length,ready:data.cases.filter(x=>x.billing_status==='ready').length,gross:data.cases.reduce((s,x)=>s+Number(x.gross_amount||0),0)}),[data.cases]);
+ const totals=visibleCases.reduce((sum,item)=>{
+  if(item.billing_status==='review'||item.billing_status==='blocked')sum.review++;
+  if(item.billing_status==='ready'&&!item.invoice_id)sum.ready++;
+  sum.gross+=Math.round(Number(item.gross_amount||0)*100);
+  return sum;
+ },{review:0,ready:0,gross:0});
  async function recalc(e){e.preventDefault();setBusy(true);setError('');try{const fd=Object.fromEntries(new FormData(e.currentTarget).entries());const updated=await api.recalculate(selected,{...fd,...(taxiTrip?{payerType:'private'}:{})},data);setSelected(updated);await data.refresh();}catch(x){setError(x.message||'Berechnung fehlgeschlagen.')}finally{setBusy(false)}}
  async function invoice(item,method=null){setBusy(true);setError('');const r=await api.invoice(item,data,method);if(!r.ok)setError(r.message);else{await Promise.all([data.refresh(),onFinanceRefresh?.()]);setSelected(null);setCopayCheckout(null);setPendingPreview({kind:'invoice',id:r.data?.id});}setBusy(false)}
  async function receipt(item){setBusy(true);setError('');const r=await api.receipt(item,data,paymentMethod);if(!r.ok)setError(r.message);else{await Promise.all([data.refresh(),onFinanceRefresh?.()]);setReceiptTarget(null);setPendingPreview({kind:'receipt',id:r.data?.id});}setBusy(false)}
@@ -68,7 +73,7 @@ export default function BillingManagement({data,financeData,onFinanceRefresh,cli
   {view==='monthly'&&<MonthlyCopay canSendEpost={canSendEpost} onCreated={()=>Promise.all([data.refresh(),onFinanceRefresh?.()])}/>}
   {showCases&&<>
   {view==='ready'&&<label className="dta-insurer"><span>Krankenkasse</span><select value={insurerFilter} onChange={event=>setInsurerFilter(event.target.value)}><option value="">Alle Krankenkassen</option>{data.insurers.map(insurer=><option key={insurer.id} value={insurer.id}>{insurer.name}</option>)}</select></label>}
-  <div className="billing-kpis"><div><FileWarning/><span><strong>{totals.review}</strong>zu prüfen</span></div><div><CheckCircle2/><span><strong>{totals.ready}</strong>bereit</span></div><div><BadgeEuro/><span><strong>{euro(totals.gross)}</strong>Fahrtenwert</span></div></div>
+  <div className="billing-kpis"><div><FileWarning/><span><strong>{totals.review}</strong>zu prüfen</span></div><div><CheckCircle2/><span><strong>{totals.ready}</strong>bereit</span></div><div><BadgeEuro/><span><strong>{euro(totals.gross/100)}</strong>Gesamtbetrag</span></div></div>
   {error&&<div className="users-error">{error}</div>}{data.error&&<div className="users-error">{data.error}</div>}
   <div className="billing-table">
    <div className="billing-row billing-head"><span>Fahrt</span><span>Patient / Kasse</span><span>Position</span><span>km</span><span>Gesamt</span><span>Eigenanteil</span><span>Kasse / Privat</span><span>Status</span><span>Aktion</span></div>
