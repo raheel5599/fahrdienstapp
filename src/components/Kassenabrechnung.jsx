@@ -1,3 +1,4 @@
+import bkkRoutes from '../data/bkkTp5Routes.json';
 import {dta302MailRecipient,dta302TestMailAllowed} from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import {downloadKksSample} from '../data/kksSample.js';
 import {aokPresetFor} from '../../supabase/functions/_shared/aokContracts.js';
@@ -15,6 +16,9 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
  function setSelection(update) {
   setSelections(drafts=>({...drafts,[insurerId]:typeof update==='function'?update(drafts[insurerId]||[]):update}));
  }
+ const [bkkQuery,setBkkQuery]=useState('');
+ const bkkSearch=bkkQuery.trim().toLocaleLowerCase('de-DE');
+ const bkkMatches=bkkSearch.length>=2?bkkRoutes.filter(([name,cardIk,payerIk])=>[name.toLocaleLowerCase('de-DE'),cardIk,payerIk].some(value=>value.includes(bkkSearch))):[];
  const generation=useRef(0),request=useRef(null);
  const selected=snapshot?.rows.filter(r=>selection.includes(r.id)&&!r.reason)||[];
  async function refresh(id=insurerId){
@@ -116,6 +120,19 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   </details>
   </>}
   <label className="dta-insurer"><span>Krankenkasse für Datenaustausch</span><select value={insurerId} disabled={busy} onChange={e=>{setNotice('');setTarget(null);setInsurerId(e.target.value)}}><option value="">Krankenkasse auswählen</option>{insurers.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
+  {phase!=='history'&&<details className="dta-setup">
+   <summary>BKK-Annahmestelle für Krankenfahrten nachschlagen</summary>
+   <p>§302-Kostenträgerdatei BK05Q426.KE0, gültig ab 01.10.2026. Tarif und Testverfahren werden je Kasse separat eingerichtet.</p>
+   <label className="dta-insurer"><span>BKK-Name oder IK</span><input type="search" value={bkkQuery} onChange={event=>setBkkQuery(event.target.value)} /></label>
+   {bkkSearch.length>=2&&<div className="batch-list">
+    {bkkMatches.slice(0,12).map(([name,cardIk,payerIk,recipientIk,recipientName,email])=><article key={cardIk} className="batch-card">
+     <strong>{name}</strong><span>Karten-IK {cardIk} · Kostenträger-IK {payerIk}</span>
+     <span>{recipientName} · Annahme-IK {recipientIk} · {email}</span>
+    </article>)}
+    {!bkkMatches.length&&<p>Kein Eintrag für diese Suche gefunden.</p>}
+    {bkkMatches.length>12&&<p>{bkkMatches.length} Treffer. Suche eingrenzen, um weitere Einträge anzuzeigen.</p>}
+   </div>}
+  </details>}
   {notice&&<p role="status" className="billing-review-note">{notice}</p>}{error&&!target&&<p className="users-error" role="alert">{error}</p>}
   {busy&&<p role="status">Kassenabrechnung wird geprüft …</p>}
   {snapshot&&<>
