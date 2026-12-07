@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { dta302MailRecipient } from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { storeTestExport } from './storage.mjs';
 import { zipSync } from 'fflate';
 import { createTestPair, loadIdentities } from './pair.mjs';
@@ -25,7 +27,7 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: message }));
   };
-  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|store))?$/.exec(req.url ?? '');
+  const match = /^\/api\/itsg\/test\/([^/]+)(?:\/(mail-test|mail-status|store|send|send-status))?$/.exec(req.url ?? '');
   const [, id, mailAction] = match ?? [];
   if (req.method !== 'POST' || !uuid.test(id ?? '')) {
     return fail(404, 'Unbekannter ITSG-Endpunkt.');
@@ -47,7 +49,7 @@ createServer(async (req, res) => {
         result.files.length < 1 || result.files.length > 100) {
       return fail(422, 'Der gespeicherte Export ist kein unterstützter Testlauf.');
     }
-    if (mailAction && mailAction !== 'store') {
+    if (['mail-test', 'mail-status'].includes(mailAction)) {
       if (!process.env.ITSG_MAIL_PASSWORD_FILE) return fail(503, 'Das Abrechnungspostfach ist am Server noch nicht eingerichtet.');
       try {
         const { stdout } = await run('python3', [mailScript, mailAction, id], { timeout: 25000 });
@@ -58,11 +60,33 @@ createServer(async (req, res) => {
       }
     }
     const storageRoot = process.env.ITSG_STORAGE_DIRECTORY;
-    if (mailAction === 'store' && !storageRoot) return fail(503, 'Die geschützte Dateiablage ist noch nicht eingerichtet.');
+    if (['store', 'send', 'send-status'].includes(mailAction) && !storageRoot) return fail(503, 'Die geschützte Dateiablage ist noch nicht eingerichtet.');
     const recipientIks = new Set(result.files.map(file => file.text?.split("'", 1)[0].split('+')[3]));
     const [recipientIk] = recipientIks;
     if (recipientIks.size !== 1 || !identities.has(recipientIk)) {
       return fail(422, 'Empfänger-IK oder ITSG-Zertifikat der Lieferung fehlt.');
+    }
+    const deliveryDirectory = storageRoot && join(storageRoot, recipientIk, id);
+    const sentFile = deliveryDirectory && join(deliveryDirectory, 'smtp-accepted');
+    const attemptFile = deliveryDirectory && join(deliveryDirectory, 'smtp-attempt');
+    const reply = (data) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(data));
+    };
+    const recipient = dta302MailRecipient(recipientIk);
+    const canSend = ['105313145', '107436557'].includes(recipientIk) && Boolean(recipient) && result.files.length === 1;
+    if (mailAction === 'send-status') {
+      return reply({recipient, canSend: canSend && process.env.ITSG_TEST_SEND === '1',
+        status: existsSync(sentFile) ? 'submitted' : existsSync(attemptFile) ? 'unknown' : 'unsent'});
+    }
+    if (mailAction === 'send') {
+      if (process.env.ITSG_TEST_SEND !== '1' || !process.env.ITSG_MAIL_PASSWORD_FILE) {
+        return fail(503, 'Testversand ist am Server noch nicht eingerichtet.');
+      }
+      if (!['105313145', '107436557'].includes(recipientIk) || !recipient) {
+        return fail(422, 'Für diese Annahmestelle ist kein Testversand freigegeben.');
+      }
+      if (result.files.length !== 1) return fail(422, 'Für eine E-Mail ist genau ein Dateipaar erforderlich. Einen neuen gebündelten Testexport erstellen.');
     }
     const buildEntries = () => {
       const entries = Object.create(null);
@@ -84,6 +108,24 @@ createServer(async (req, res) => {
     if (mailAction === 'store') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ stored: true, pairCount: result.files.length }));
+    }
+    if (mailAction === 'send') {
+      if (existsSync(sentFile)) return reply({status: 'submitted'});
+      try {
+        writeFileSync(attemptFile, new Date().toISOString(), {mode: 0o600, flag: 'wx'});
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        return reply({status: existsSync(sentFile) ? 'submitted' : 'unknown'});
+      }
+      try {
+        const { stdout } = await run('python3', [mailScript, 'send-pair', id, recipient,
+          result.files[0].physicalName, deliveryDirectory], {timeout: 30000});
+        if (JSON.parse(stdout).submitted !== true) throw Error('SMTP outcome missing');
+        writeFileSync(sentFile, new Date().toISOString(), {mode: 0o600, flag: 'wx'});
+        return reply({status: 'submitted'});
+      } catch {
+        return reply({status: 'unknown'});
+      }
     }
     const archive = zipSync(entries, { level: 0 });
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': archive.length });

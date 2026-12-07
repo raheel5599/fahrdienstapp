@@ -27,7 +27,7 @@ def build_pair_message(recipient, transfer_name, order_bytes, payload, message_i
 
 
 def main():
-    action, export_id = sys.argv[1:]
+    action, export_id, *delivery = sys.argv[1:]
     message_id = f"<fahrdienst-mailtest-{export_id}@taxi5599.de>"
     password = Path(os.environ["ITSG_MAIL_PASSWORD_FILE"]).read_text().rstrip("\r\n")
     tls = ssl.create_default_context()
@@ -46,6 +46,18 @@ def main():
             ADDRESS, "MUSTER-NICHT-SENDEN",
             b"Interner Mailtest: keine Auftragsdaten.",
             b"Interner Mailtest: keine Abrechnungsdaten.", message_id,
+        )
+        with smtplib.SMTP_SSL("smtp.ionos.de", 465, context=tls, timeout=10) as smtp:
+            smtp.login(ADDRESS, password)
+            smtp.send_message(message)
+        print(json.dumps({"submitted": True}))
+    elif action == "send-pair":
+        recipient, transfer_name, directory = delivery
+        folder = Path(directory)
+        message = build_pair_message(
+            recipient, transfer_name, (folder / (transfer_name + ".AUF")).read_bytes(),
+            (folder / transfer_name).read_bytes(),
+            f"<fahrdienst-dta-test-{export_id}@taxi5599.de>",
         )
         with smtplib.SMTP_SSL("smtp.ionos.de", 465, context=tls, timeout=10) as smtp:
             smtp.login(ADDRESS, password)

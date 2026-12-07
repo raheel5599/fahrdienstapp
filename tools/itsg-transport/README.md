@@ -101,3 +101,10 @@ bleibt ein separater, schreibgeschützter Mount.
 verschlüsselte Nutzdaten, den standardmäßig unverschlüsselten Auftragssatz
 und Prüfsummen. Ein erneuter Abruf nutzt dieselben Bytes. Der Abruf setzt
 die bestehende Exportberechtigung voraus. Die Ablage löst keinen Versand aus.
+
+Der ausdrücklich bestätigte Testversand wird mit `ITSG_TEST_SEND=1`
+für AOK Hessen und DAK freigeschaltet. Er verlangt genau ein Dateipaar,
+archiviert es vor SMTP und nutzt den Betreff `600637496`. Die Zustände
+nach SMTP werden im Exportordner gespeichert. Bei einem unklaren
+Versandstatus ist eine Prüfung erforderlich. Der Dienst wiederholt diese
+Lieferung nicht automatisch.

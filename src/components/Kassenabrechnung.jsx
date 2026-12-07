@@ -71,6 +71,22 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   } catch(e) {setError(e.message)}
   finally {setBusy(false)}
  }
+ async function dispatchTestPair(id, send) {
+  setBusy(true);setError('');setNotice('');
+  try {
+   let result=await requestItsgTestAction(id,'send-status');
+   if(send&&result.status==='unsent'){
+    if(!result.canSend)throw Error('Dieser Testexport ist nicht versandfähig. Testversand und Dateipaar prüfen.');
+    if(!window.confirm(`Testdateipaar an ${result.recipient} mit Betreff 600637496 versenden?`))return;
+    result=await requestItsgTestAction(id,'send');
+   }
+   if(result.status==='unknown')throw Error('Versandstatus unklar. Diese Lieferung wird nicht automatisch erneut versendet.');
+   setNotice(result.status==='submitted'
+    ? 'IONOS hat die Testlieferung zum Versand angenommen.'
+    : 'Testlieferung noch nicht versandt.');
+  } catch(e) {setError(e.message)}
+  finally {setBusy(false)}
+ }
  async function testMailbox(id, action) {
   setBusy(true);setError('');setNotice('');
   try {
@@ -127,7 +143,10 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    </div>}
    <div className="dta-export"><label><input type="checkbox" checked={confirmed} disabled={busy||!selected.length} onChange={e=>setConfirmed(e.target.checked)}/>{automaticStorage?'Ich habe die Auswahl geprüft. Das ITSG-Testdateipaar wird geschützt auf dem Server abgelegt.':'Ich habe die Auswahl geprüft und möchte unverschlüsselte Testdateien herunterladen. Es erfolgt kein Versand.'}</label><button className="primary-button" disabled={busy||!confirmed||!selected.length||selected.length>100} onClick={exportFiles}>{automaticStorage?<ShieldCheck size={17}/>:<Download size={17}/>}§302-Testexport erstellen</button></div>
    </>}
-   {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>savePair(run.id)}><ShieldCheck size={17}/>Geschützt ablegen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>
+   {phase!=='prepare'&&<div className="dta-history">{phase==='all'&&<h3>Exportverlauf</h3>}<p>Gespeicherte Testläufe erneut herunterladen. Ein Download bestätigt weder Versand noch Zahlung.</p>{snapshot.runs.length?snapshot.runs.map(run=><div className="dta-history-row" key={run.id}><span><b>Testexport · Referenz {String(run.first_reference).padStart(5,'0')}</b><small>{new Date(run.created_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})}</small></span><button className="secondary-button" disabled={busy} onClick={()=>repeat(run.id)}><Download size={17}/>Erneut herunterladen</button>{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&<button className="secondary-button" disabled={busy} onClick={()=>seal(run.id)}><ShieldCheck size={17}/>ITSG-Testdateipaar herunterladen</button>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>savePair(run.id)}><ShieldCheck size={17}/>Geschützt ablegen</button>}{automaticStorage&&phase==='history'&&<>
+     <button type="button" className="secondary-button" disabled={busy} onClick={()=>dispatchTestPair(run.id,false)}>Versandstatus prüfen</button>
+     {['da@dta.aok.de','inbox@tp5.arz-emmendingen.de'].includes(deliveryEmail)&&<button type="button" className="primary-button" disabled={busy} onClick={()=>dispatchTestPair(run.id,true)}>Testdateipaar versenden</button>}
+    </>}{import.meta.env.VITE_ITSG_TRANSPORT==='1'&&phase==='history'&&run===snapshot.runs[0]&&<>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-test')}>Interne Testmail senden</button>
      <button type="button" className="secondary-button" disabled={busy} onClick={()=>testMailbox(run.id,'mail-status')}>Posteingang prüfen</button>
     </>}</div>):<p>Noch keine Testexporte erstellt.</p>}</div>}
