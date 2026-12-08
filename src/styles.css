@@ -582,3 +582,23 @@ html.installed-app .topbar .logout-button{background:#1b1e22;border-color:#353a4
 .client-editor .module-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .invoice-post-panel{max-height:45vh;overflow:auto}
 .invoice-post-panel .checkbox-label{flex:1 1 100%;font-size:13px}
+
+.billing-pipeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:12px;margin:12px 0 20px}
+.billing-stage{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;padding:15px;text-align:left;background:#fff;color:#16181b;border:1px solid var(--line,#e3e5e8);border-top:4px solid #c7cacf;border-radius:14px;cursor:pointer;box-shadow:0 2px 6px #0000000a;font:inherit}
+.billing-stage--review{border-top-color:#bd7812}
+.billing-stage--ready{border-top-color:#39845e}
+.billing-stage--issued{border-top-color:#5273a5}
+.billing-stage[aria-pressed=true]{border-color:#b88420;background:#fff7e6;box-shadow:0 0 0 1px #b88420}
+.billing-stage:focus-visible{outline:2px solid #a36900;outline-offset:3px}
+.billing-stage:disabled{opacity:.7;cursor:default}
+.billing-stage-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:750}
+.billing-stage-title svg{flex:none}
+.billing-stage strong{font-size:27px;line-height:1.05;font-variant-numeric:tabular-nums}
+.billing-stage-description{color:#51565d;font-size:12px;line-height:1.35}
+.billing-list-summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 0 12px;color:#434850}
+.billing-checkpoints{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 0;padding:0;list-style:none}
+.billing-checkpoint{padding:4px 7px;border-radius:8px;background:#eef0f3;color:#454b55;line-height:1.3;overflow-wrap:anywhere}
+.billing-checkpoint--blocked{background:#fce8e7;color:#9e211c}
+.billing-checkpoint--warning{background:#fff0d3;color:#774800}
+.billing-checkpoint--complete{background:#e2f2e8;color:#175e39}
+@media(min-width:1051px){.billing-page .billing-row{grid-template-columns:1.05fr 1.15fr .65fr .37fr .62fr .72fr .72fr 1.55fr 1.1fr}}

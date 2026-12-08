@@ -4,8 +4,9 @@ import ContractBillingFields from './ContractBillingFields.jsx';
 import {chooseContract,validOn,tripServiceType} from '../../supabase/functions/_shared/contracts.js';
 import Kassenabrechnung from './Kassenabrechnung.jsx';
 import BillingDocumentReview from './BillingDocumentReview.jsx';
+import BillingPipeline,{BillingCheckpoints} from './BillingPipeline.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
-import {BadgeEuro,CheckCircle2,FileWarning,ReceiptText,RefreshCw,Save,X} from 'lucide-react';
+import {ReceiptText,RefreshCw,Save,X} from 'lucide-react';
 import {createCaseInvoice,createOwnShareReceipt,createOwnShareInvoice,recalculateCase} from '../data/billing.js';
 import {tariffUnits} from '../../supabase/functions/_shared/tariffs.js';
 import DocumentPreview from './DocumentPreview.jsx';
@@ -77,23 +78,18 @@ export default function BillingManagement({data,financeData,onFinanceRefresh,cli
  const activeContract=selected?chooseContract(data.contracts||[],insurerById[selected.insurer_id],billingTrip.service_date,billingContractId||selected.contract_id,tripServiceType(billingTrip)):null;
  const availableContracts=selected?(data.contracts||[]).filter(c=>validOn(c,billingTrip.service_date)&&(c.service_type||'standard')===tripServiceType(billingTrip)&&c.insurer_id===selected.insurer_id):[];
  useEffect(()=>{setBillingContractId(selected?.contract_id||'');setBillingPosition(selected?.position_code||'')},[selected?.id]);
- const totals=visibleCases.reduce((sum,item)=>{
-  if(item.payer_type==='insurer' ? stageFor(item)==='cases' : ['review','blocked'].includes(item.billing_status))sum.review++;
-  if(item.payer_type==='insurer' ? stageFor(item)==='ready' : item.billing_status==='ready'&&!item.invoice_id)sum.ready++;
-  sum.gross+=Math.round(Number(item.gross_amount||0)*100);
-  return sum;
- },{review:0,ready:0,gross:0});
+ const pipelineCounts=insuredCases.reduce((counts,item)=>{
+  counts[stageFor(item)]++;
+  return counts;
+ },{cases:0,ready:0,issued:0,paid:0});
+ const visibleGross=visibleCases.reduce((total,item)=>total+Math.round(Number(item.gross_amount||0)*100),0);
  async function recalc(e){e.preventDefault();setBusy(true);setError('');try{const fd=Object.fromEntries(new FormData(e.currentTarget).entries());const updated=await api.recalculate(selected,{...fd,...(taxiTrip?{payerType:'private'}:{})},data);setSelected(updated);await data.refresh();}catch(x){setError(x.message||'Berechnung fehlgeschlagen.')}finally{setBusy(false)}}
  async function invoice(item,method=null){setBusy(true);setError('');const r=await api.invoice(item,data,method);if(!r.ok)setError(r.message);else{await Promise.all([data.refresh(),onFinanceRefresh?.()]);setSelected(null);setCopayCheckout(null);setPendingPreview({kind:'invoice',id:r.data?.id});}setBusy(false)}
  async function receipt(item){setBusy(true);setError('');const r=await api.receipt(item,data,paymentMethod);if(!r.ok)setError(r.message);else{await Promise.all([data.refresh(),onFinanceRefresh?.()]);setReceiptTarget(null);setPendingPreview({kind:'receipt',id:r.data?.id});}setBusy(false)}
  async function ownInvoice(e){e.preventDefault();setBusy(true);setError('');try{const dueDate=new FormData(e.currentTarget).get('dueDate');const r=await api.ownInvoice(ownInvoiceTarget,data,dueDate);if(!r.ok)throw Error(r.message);await Promise.all([data.refresh(),onFinanceRefresh?.()]);setOwnInvoiceTarget(null);setPendingPreview({kind:'invoice',id:r.data?.id});}catch(e){setError(e.message||'Eigenanteilsrechnung konnte nicht erstellt werden.')}finally{setBusy(false)}}
  return <section className="billing-page">
-  <nav className="batch-tabs" aria-label="Abrechnungspipeline">
-   {[
-    ['cases','Durchgeführt · zu prüfen'], ['ready','Bereit'], ['issued','Rechnung erstellt'],
-    ['history','Versand & Rückmeldungen'], ['paid','Bezahlt'],
-   ].map(([id,label])=><button key={id} type="button" className={view===id?'primary-button':'secondary-button'} aria-pressed={view===id} disabled={busy} onClick={()=>openView(id)}>{label}</button>)}
-  </nav>
+  <BillingPipeline view={view} counts={pipelineCounts} loading={data.loading||financeData?.loading}
+   checkingDocuments={!documentChecks&&insuredCases.length>0} documentError={documentError} disabled={busy} onSelect={openView}/>
   <details className="dta-setup" open={['documents','private','monthly','monthlyPrivate'].includes(view)}>
    <summary>Weitere Abrechnungen und Belege</summary>
    <div className="batch-tabs">
@@ -108,11 +104,11 @@ export default function BillingManagement({data,financeData,onFinanceRefresh,cli
   {view==='monthly'&&<MonthlyCopay canSendEpost={canSendEpost} onCreated={()=>Promise.all([data.refresh(),onFinanceRefresh?.()])}/>}
   {showCases&&<>
   {view==='ready'&&<label className="dta-insurer"><span>Krankenkasse</span><select value={insurerFilter} onChange={event=>setInsurerFilter(event.target.value)}><option value="">Alle Krankenkassen</option>{data.insurers.map(insurer=><option key={insurer.id} value={insurer.id}>{insurer.name}</option>)}</select></label>}
-  <div className="billing-kpis"><div><FileWarning/><span><strong>{totals.review}</strong>zu prüfen</span></div><div><CheckCircle2/><span><strong>{totals.ready}</strong>bereit</span></div><div><BadgeEuro/><span><strong>{euro(totals.gross/100)}</strong>Gesamtbetrag</span></div></div>
+  {!data.loading&&visibleCases.length>0&&<div className="billing-list-summary"><span>{visibleCases.length} {visibleCases.length===1?'Fahrt':'Fahrten'}</span><strong>Gesamtbetrag {euro(visibleGross/100)}</strong></div>}
   {documentError&&view!=='private'&&<div className="users-error" role="alert">Belegstatus konnte nicht geladen werden. {documentError}</div>}
   {error&&<div className="users-error">{error}</div>}{data.error&&<div className="users-error">{data.error}</div>}
   <div className="billing-table">
-   <div className="billing-row billing-head"><span>Fahrt</span><span>Patient / Kasse</span><span>Position</span><span>km</span><span>Gesamt</span><span>Eigenanteil</span><span>Kasse / Privat</span><span>Status</span><span>Aktion</span></div>
+   <div className="billing-row billing-head"><span>Fahrt</span><span>Patient / Kasse</span><span>Position</span><span>km</span><span>Gesamt</span><span>Eigenanteil</span><span>Kasse / Privat</span><span>Prüfpunkte</span><span>Aktion</span></div>
    {data.loading?<div className="users-loading">Abrechnungsfälle werden geladen …</div>:!visibleCases.length?<p>Keine Fahrten in dieser Ansicht.</p>:visibleCases.map(item=>{const t=tripById[item.trip_id]||{},c=customerById[item.customer_id]||{},i=insurerById[item.insurer_id]||{},issued=financeData?.invoices?.find(x=>x.id===item.invoice_id);const documentCheck=documentChecks?.[item.id];
     const isInsurer=item.payer_type==='insurer';
     const needsDocuments=isInsurer&&documentCheck?.complete!==true;
@@ -120,8 +116,8 @@ export default function BillingManagement({data,financeData,onFinanceRefresh,cli
     const stage=stageFor(item);
     const stateLabel=stage==='paid'?'Bezahlt':needsDocuments?'Belege prüfen':status[item.billing_status]||item.billing_status;
     return <div className="billing-row" data-case-id={item.id} key={item.id}>
-    <div data-label="Fahrt">{item.last_cancelled_invoice_id&&<small className="correction-case-label">Korrektur nach Storno</small>}<b>{t.service_date||'—'}</b><small>{t.trip_type||'Krankenfahrt'} · {t.direction==='return'?'Rückfahrt':'Hinfahrt'}</small></div><div data-label="Patient / Kasse"><b>{[c.first_name,c.last_name].filter(Boolean).join(' ')||'—'}</b><small>{item.payer_type==='private'?'Privatfahrt':i.short_name||i.name||'Kasse offen'}</small></div><b data-label="Position">{item.tariff_breakdown?.length?item.tariff_breakdown.map(l=>l.position_code).join(' · '):item.billing_position||item.position_code||'—'}</b><span data-label="km">{item.billable_km??'—'}</span><b data-label="Gesamt">{euro(item.gross_amount)}</b><span data-label="Eigenanteil">{euro(item.own_share_amount)}<small>{item.own_share_paid?(item.receipt_id?'Bezahlt · quittiert':'Rechnung bezahlt'):item.own_share_invoice_id?'Patientenrechnung offen':item.own_share_required?'Noch offen':item.copay_note||'Neu berechnen'}</small></span><b data-label="Kasse / Privat">{euro(item.payer_type==='private'?item.gross_amount:item.insurer_amount)}{issued&&<small>{issued.status==='paid'?'Rechnung bezahlt':'Rechnung offen'}</small>}</b><span data-label="Status" className={'billing-status '+(stage==='paid'?'completed':needsDocuments?'blocked':item.billing_status)}>{stateLabel}{needsDocuments&&<small>{documentCheck?.issues?.[0]||(documentChecks?'Belegfreigabe fehlt.':'Belegstatus wird geprüft.')}</small>}{needsKm&&<small>Kilometer prüfen · positiver Fahrtenbetrag</small>}{view==='cases'&&item.review_message&&<small>{item.review_message}</small>}</span>
-    <div className="billing-actions">{needsDocuments&&stage!=='paid'&&<button type="button" className="text-button" onClick={()=>openDocuments(item.id)}>Belege öffnen</button>}<button className="text-button" onClick={()=>{setError('');setPayerType(item.payer_type||'insurer');setSelected(item)}}>Prüfen</button>{item.billing_status==='ready'&&!item.invoice_id&&!needsDocuments&&(isMonthlyPrivate(item,c)?<button className="text-button" onClick={()=>setView('monthlyPrivate')}>Monatsabrechnung</button>:<button className="text-button" disabled={busy} onClick={()=>{
+    <div data-label="Fahrt">{item.last_cancelled_invoice_id&&<small className="correction-case-label">Korrektur nach Storno</small>}<b>{t.service_date||'—'}</b><small>{t.trip_type||'Krankenfahrt'} · {t.direction==='return'?'Rückfahrt':'Hinfahrt'}</small></div><div data-label="Patient / Kasse"><b>{[c.first_name,c.last_name].filter(Boolean).join(' ')||'—'}</b><small>{item.payer_type==='private'?'Privatfahrt':i.short_name||i.name||'Kasse offen'}</small></div><b data-label="Position">{item.tariff_breakdown?.length?item.tariff_breakdown.map(l=>l.position_code).join(' · '):item.billing_position||item.position_code||'—'}</b><span data-label="km">{item.billable_km??'—'}</span><b data-label="Gesamt">{euro(item.gross_amount)}</b><span data-label="Eigenanteil">{euro(item.own_share_amount)}<small>{item.own_share_paid?(item.receipt_id?'Bezahlt · quittiert':'Rechnung bezahlt'):item.own_share_invoice_id?'Patientenrechnung offen':item.own_share_required?'Noch offen':item.copay_note||'Neu berechnen'}</small></span><b data-label="Kasse / Privat">{euro(item.payer_type==='private'?item.gross_amount:item.insurer_amount)}{issued&&<small>{issued.status==='paid'?'Rechnung bezahlt':'Rechnung offen'}</small>}</b><BillingCheckpoints item={item} check={documentCheck} error={documentError} needsKm={needsKm} stateLabel={stateLabel} showReview={view==='cases'}/>
+    <div className="billing-actions">{needsDocuments&&stage!=='paid'&&<button type="button" className="text-button" onClick={()=>openDocuments(item.id)}>Belege prüfen</button>}<button className="text-button" onClick={()=>{setError('');setPayerType(item.payer_type||'insurer');setSelected(item)}}>Prüfen</button>{item.billing_status==='ready'&&!item.invoice_id&&!needsDocuments&&(isMonthlyPrivate(item,c)?<button className="text-button" onClick={()=>setView('monthlyPrivate')}>Monatsabrechnung</button>:<button className="text-button" disabled={busy} onClick={()=>{
       if(item.payer_type==='insurer'&&Number(item.own_share_amount)>0&&!item.own_share_paid&&!item.receipt_id&&!item.own_share_invoice_id){
         setError('');setCopayPayment('open');setCopayCheckout(item);
       }else invoice(item);
