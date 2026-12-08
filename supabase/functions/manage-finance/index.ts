@@ -225,8 +225,10 @@ Deno.serve(async(req:Request)=>{
 
   if(body.action==="cancel_receipt"){
     if(!body.receiptId)return out(400,{error:"Quittung fehlt."});
-    const {error}=await db.from("receipts").update({cancelled_at:new Date().toISOString()}).eq("id",body.receiptId).eq("business_unit_id",unit.id).is("cancelled_at",null);
-    return error?out(400,{error:error.message}):out(200,{ok:true});
+    let reason;
+    try{reason=correctionReason(body.reason);}catch(error){return out(400,{error:error.message});}
+    const {data,error}=await db.rpc("cancel_finance_receipt",{p_unit:unit.id,p_actor:u.user.id,p_receipt:body.receiptId,p_reason:reason});
+    return error?out(409,{error:error.message}):out(200,data);
   }
 
   return out(400,{error:"Unbekannte Aktion."});

@@ -72,9 +72,11 @@ export function renderInvoiceTemplate(profile,{issueDate=new Date().toISOString(
 export function renderReceipt(receipt){
  const type={own_share:'Eigener Anteil',city_trip:'Stadtfahrt',airport_trip:'Flughafenfahrt',courier_trip:'Kurierfahrt'}[receipt.receipt_type]||receipt.purpose||'Quittung';
  const payment=receipt.payment_method==='card'?'Karte':'Bar';
- const body=`<div class="title-row"><div><h1>Quittung</h1><p>Zahlungsbeleg · ${esc(type)}</p></div><div class="doc-meta"><div><span>Quittungsnr.</span><b>${esc(receipt.receipt_number||'—')}</b></div><div><span>Datum</span><b>${date(receipt.payment_date)}</b></div><div><span>Bezahlung</span><b>${esc(payment)}</b></div></div></div>
+ const body=`<div class="title-row"><div><h1>${receipt.cancelled_at?'Stornierte Quittung':'Quittung'}</h1><p>Zahlungsbeleg · ${esc(type)}</p></div><div class="doc-meta"><div><span>Quittungsnr.</span><b>${esc(receipt.receipt_number||'—')}</b></div><div><span>Datum</span><b>${date(receipt.payment_date)}</b></div><div><span>Bezahlung</span><b>${esc(payment)}</b></div></div></div>
  <div class="receipt-hero"><small class="gold">Betrag erhalten</small><div class="receipt-amount">${euro(receipt.amount)}</div><div class="receipt-grid"><div><span>Erhalten von</span><b>${esc(receipt.received_from)}</b></div><div><span>Für</span><b>${esc(type)}</b></div><div><span>Konzessionsnummer</span><b>${esc(receipt.concession_number||'—')}</b></div><div><span>Zahlungsart</span><b>${esc(payment)}</b></div></div>${(receipt.from_address||receipt.to_address)?`<div class="route"><p><b>Von</b> ${esc(receipt.from_address||'—')}</p><p><b>Nach</b> ${esc(receipt.to_address||'—')}</p></div>`:''}</div>
- <p>Der oben genannte Betrag wurde für die angegebene Leistung erhalten.</p><div class="sign"><div>Ort, Datum</div><div>Unterschrift / Stempel</div></div>`;
+ ${receipt.cancelled_at
+   ? `<p class="note"><b>Storniert</b>${receipt.cancellation_reason?' · '+esc(receipt.cancellation_reason):''}</p>`
+   : '<p>Der oben genannte Betrag wurde für die angegebene Leistung erhalten.</p><div class="sign"><div>Ort, Datum</div><div>Unterschrift / Stempel</div></div>'}`;
  return shell(receipt.receipt_number||'Quittung',body,receipt.issuer_snapshot);
 }
 export function renderPatientReminder(reminder){
