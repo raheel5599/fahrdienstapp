@@ -2,7 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {transform} from 'esbuild';
-import * as rules from '../supabase/functions/_shared/dta302.js';
+import * as dtaRules from '../supabase/functions/_shared/dta302.js';
+import {dta302RealMailAllowed} from '../supabase/functions/_shared/dta302MailRoutes.js';
+const rules={...dtaRules,dta302RealMailAllowed};
 import {dtaFixture} from './fixtures/dta302.js';
 const insurer='10000000-0000-4000-8000-000000000002',requestId='10000000-0000-4000-8000-000000000003';
 function setup({role='admin',active=true,loggedIn=true,context=structuredClone(dtaFixture)}={}){
@@ -12,7 +14,7 @@ function setup({role='admin',active=true,loggedIn=true,context=structuredClone(d
 }
 async function call(s,body,token='Bearer test'){
  const source=fs.readFileSync('supabase/functions/manage-dta302/index.ts','utf8').replace(/^import .*;\n/gm,'');const {code}=await transform(source,{loader:'ts'});let handle;
- new Function('Deno','createClient',...Object.keys(rules),code)({env:{get:()=> 'test'},serve:f=>handle=f},()=>s.db,...Object.values(rules));
+ new Function('Deno','createClient','withCors',...Object.keys(rules),code)({env:{get:()=> 'test'},serve:f=>handle=f},()=>s.db,handler=>handler,...Object.values(rules));
  const response=await handle(new Request('https://example.test',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({businessUnitCode:'fahrdienst',insurerId:insurer,...body})}));return {status:response.status,body:await response.json()};
 }
 const entries=async s=>[{id:s.context.records[0].billing.id,fingerprint:await rules.dtaFingerprint(s.context.records[0],s.context.route)}];
@@ -23,7 +25,7 @@ test('export validates server records and preserves reviewed snapshot before dur
 test('stale review, missing source fields and real mode fail without allocating references',async()=>{
  const s=setup(),oldEntries=await entries(s);s.context.records[0].metadata.prescriptionDate='2026-11-02';
  assert.equal((await call(s,{action:'export',mode:'test',requestId,entries:oldEntries})).status,409);assert(!s.calls.some(c=>c.name==='reserve_dta302_export'));
- for(const mode of ['real','trial',2]){const x=setup();assert.equal((await call(x,{action:'export',mode,requestId,entries:await entries(x)})).status,400);assert.equal(x.calls.length,0);}
+ for(const mode of ['real','trial',2]){const x=setup();assert.equal((await call(x,{action:'export',mode,requestId,entries:await entries(x)})).status,mode==='real'?403:400);assert.equal(x.calls.length,0);}
  const x=setup();x.context.records[0].customer.birth_date=null;assert.equal((await call(x,{action:'export',mode:'test',requestId,entries:await entries(x)})).status,409);assert(!x.calls.some(c=>c.name==='reserve_dta302_export'));
 });
 test('client-supplied amounts never replace authoritative database values',async()=>{const s=setup();const r=await call(s,{action:'export',mode:'test',requestId,entries:await entries(s),gross:999,invoice:{gross_total:999}});assert.equal(r.status,200);assert.equal(r.body.files[0].grossCents,'5209');});

@@ -1,20 +1,11 @@
-import {useCallback,useEffect,useState} from 'react';
-import {loadClients} from '../data/clients.js';
+import {loadClients, loadClientRecord} from '../data/clients.js';
+import {usePageData} from './usePageData.js';
 
-export function useClientData(enabled=true){
-  const [clients,setClients]=useState([]);
-  const [loading,setLoading]=useState(Boolean(enabled));
-  const [error,setError]=useState('');
-
-  const refresh=useCallback(async()=>{
-    if(!enabled)return;
-    setLoading(true);setError('');
-    try{setClients(await loadClients());}
-    catch(err){setError(err?.message||'Kunden konnten nicht geladen werden.');}
-    finally{setLoading(false);}
-  },[enabled]);
-
-  useEffect(()=>{refresh();},[refresh]);
-
-  return {clients,loading,error,refresh};
+const directory = {clients: []};
+const record = {client: null};
+export function useClientData(scope) {
+  return usePageData(scope, loadClients, directory);
+}
+export function useClientRecord(id) {
+  return usePageData(id, loadClientRecord, record);
 }

@@ -1,7 +1,12 @@
+import SoloTripPayment from './SoloTripPayment.jsx';
+import DispatchRadio from './DispatchRadio.jsx';
+import TaxiLiveRide from './TaxiLiveRide.jsx';
 import DriverOfflinePanel from './DriverOfflinePanel.jsx';
 import {useDriverOffline} from '../hooks/useDriverOffline.js';
 import Messages from './Messages.jsx';
 import DriverShiftPanel from './DriverShiftPanel.jsx';
+import DriverCompleteSheet from './DriverCompleteSheet.jsx';
+import {uploadDocument} from '../data/documents.js';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Bell,BellOff,Car,CheckCircle2,LogOut,MapPin,MapPinned,Navigation,Route} from 'lucide-react';
 import {APP_CONFIG} from '../config/app.js';
@@ -52,8 +57,12 @@ async function notify(title,body,tag){
   }catch{return false;}
 }
 
-export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,offlineSend,statusApi=updateTripStatus}){
+const defaultUploadProof=(file,meta)=>uploadDocument(file,{kind:'transport_proof',...meta});
+
+export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,offlineSend,statusApi=updateTripStatus,taxiApi,uploadProof=defaultUploadProof}){
   const [shiftState,setShiftState]=useState({shift:null,allowed:false,error:''});
+  const [taxiActive,setTaxiActive]=useState(false);
+  const taxiBlocked=Boolean(shiftState.shift)&&taxiActive;
   const [messagesOpen,setMessagesOpen]=useState(false);
   const offline=useDriverOffline(user,data,shiftApi,offlineSend);
   const shownData=offline.enabled?{...data,trips:offline.trips,loading:data.loading&&offline.online}:data;
@@ -61,6 +70,7 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
 
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [completing,setCompleting]=useState(null);
   const [permission,setPermission]=useState(typeof Notification!=='undefined'?Notification.permission:'unsupported');
   const timerRef=useRef(null);
 
@@ -128,18 +138,28 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
   },[permission,data.trips]);
 
   async function changeStatus(status){
-    if(!active||!shiftState.allowed)return;
+    if(!active||!shiftState.allowed||taxiBlocked)return false;
     setBusy(true);setError('');
     const result=offline.enabled?await offline.status(active,status,shiftState.shift):await statusApi(active.id,status);
     setBusy(false);
-    if(!result.ok){setError(result.message||'Status konnte nicht geändert werden.');return;}
+    if(!result.ok){setError(result.message||'Status konnte nicht geändert werden.');return false;}
     if(!offline.enabled)await data.refresh();
+    return true;
+  }
+  const nextAction=active?actions.find(([status])=>DRIVER_WORKFLOW.indexOf(status)===progressIndex+1):null;
+  const vehicleMatches=!active?.vehicleId||active.vehicleId===shiftState.shift?.vehicle_id;
+  const nextDisabled=!nextAction||!vehicleMatches||busy||taxiBlocked||!shiftState.allowed||offlineBlocked||offline.syncing;
+  const deviceOnline=offline.enabled?offline.online:(typeof navigator==='undefined'||navigator.onLine);
+  function runNext(){
+    if(!nextAction||nextDisabled)return;
+    if(nextAction[0]===TRIP_STATUS.COMPLETED){setCompleting(active);return;}
+    changeStatus(nextAction[0]);
   }
 
   return <div className="driver-app">
     <header className="driver-topbar">
-      <img src={APP_CONFIG.logoUrl} alt={APP_CONFIG.name}/>
-      <div className="driver-online"><span className="online-dot"/> {shiftState.shift?shiftState.shift.state==='paused'?'Pause':active?'Schicht · im Einsatz':'Schicht · verfügbar':'Keine Schicht'}</div>
+      <strong className="driver-brand">{APP_CONFIG.name}</strong>
+      <div className="driver-online"><span className="online-dot"/> {shiftState.shift?shiftState.shift.state==='paused'?'Pause':taxiActive?'Schicht · Einsteigerstatus prüfen / besetzt':active?'Schicht · im Einsatz':'Schicht · verfügbar':'Keine Schicht'}</div>
       <div className="driver-select">
         <div className="driver-identity"><strong>{user.name}</strong><span>Fahrer</span></div>
         <button className="secondary-button" onClick={()=>{if(offline.queue.length){setError('Noch nicht übertragene Fahrtmeldungen vorhanden. Zuerst übertragen oder mit dem Büro klären.');return}onLogout()}}><LogOut size={17}/> Konto abmelden</button>
@@ -147,10 +167,12 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
     </header>
 
     <main className="driver-content">
-      <DriverShiftPanel api={offline.api} onState={setShiftState} changeBlocked={offline.enabled&&(!offline.online||offline.queue.length>0)}/>
+      <DispatchRadio user={user}/>
+      <DriverShiftPanel api={offline.api} onState={setShiftState} changeBlocked={taxiBlocked||(offline.enabled&&(!offline.online||offline.queue.length>0))}/>
       {offline.enabled&&<DriverOfflinePanel offline={offline} blocked={offlineBlocked}/>}
       <button className="secondary-button" aria-expanded={messagesOpen} onClick={()=>setMessagesOpen(v=>!v)}>{messagesOpen?'Nachrichten schließen':'Nachrichten mit dem Büro'}</button>
       {messagesOpen&&<Messages api={messagesApi}/>}
+      {shiftState.shift&&user.businessUnitId&&<TaxiLiveRide api={taxiApi} user={user} shiftId={shiftState.shift.id} online={offline.online} disabled={!shiftState.allowed||Boolean(active&&active.status!==TRIP_STATUS.PLANNED)||offlineBlocked||busy||offline.syncing||!offline.online} onActiveChange={setTaxiActive} vehicle={shiftState.shift.vehicle_registration}/> }
       {shiftState.shift&&<><div className="driver-page-heading">
         <div><p className="eyebrow">FAHRER WEB APP</p><h1>Meine Aufträge</h1><p>Zugewiesene Fahrten erscheinen automatisch und werden live mit dem Büro synchronisiert.</p></div>
         <div className="driver-count">{visibleTrips.length}<span>offene Aufträge</span></div>
@@ -183,8 +205,8 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
             </div>
 
             <div className="driver-nav-actions">
-              <button onClick={()=>window.open(mapUrl(active.from),'_blank','noopener,noreferrer')}><MapPin/><span>Zur Abholung navigieren</span></button>
-              <button onClick={()=>window.open(mapUrl(active.to),'_blank','noopener,noreferrer')}><Navigation/><span>Zum Ziel navigieren</span></button>
+              <button className={progressIndex<DRIVER_WORKFLOW.indexOf(TRIP_STATUS.ARRIVED)?'relevant':''} onClick={()=>window.open(mapUrl(active.from),'_blank','noopener,noreferrer')}><MapPin/><span>Zur Abholung navigieren</span></button>
+              <button className={progressIndex>=DRIVER_WORKFLOW.indexOf(TRIP_STATUS.ARRIVED)?'relevant':''} onClick={()=>window.open(mapUrl(active.to),'_blank','noopener,noreferrer')}><Navigation/><span>Zum Ziel navigieren</span></button>
             </div>
 
             <div className="progress-track">
@@ -192,13 +214,13 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
             </div>
 
             {active.vehicleId&&active.vehicleId!==shiftState.shift?.vehicle_id&&<p className="users-error">Fahrzeug der Fahrt stimmt nicht mit deiner Schicht überein. Bitte das Büro kontaktieren.</p>}
-            <div className="driver-action-grid">
-              {actions.map(([status,label,Icon])=>{
-                const targetIndex=DRIVER_WORKFLOW.indexOf(status);
-                const enabled=targetIndex===progressIndex+1&&(!active.vehicleId||active.vehicleId===shiftState.shift?.vehicle_id);
-                return <button key={status} disabled={!enabled||busy||!shiftState.allowed||offlineBlocked||offline.syncing} className={'driver-action action-'+status} onClick={()=>changeStatus(status)}><Icon/><span>{busy&&enabled?'Wird gesendet …':label}</span></button>;
-              })}
-            </div>
+            {nextAction&&<div className="driver-next-step">
+              <button type="button" disabled={nextDisabled} className={'driver-next-button action-'+nextAction[0]} onClick={runNext}>
+                {React.createElement(nextAction[2],{size:26,'aria-hidden':true})}
+                <span>{busy?'Wird gesendet …':nextAction[1]}</span>
+              </button>
+              <small>Schritt {progressIndex+1} von {actions.length}</small>
+            </div>}
 
             <div className="trip-meta">
               <div><span>Fahrer</span><strong>{user.name}</strong></div>
@@ -210,6 +232,11 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
       ):(
         <section className="empty-driver-state"><CheckCircle2/><h2>Aktuell keine aktive Fahrt</h2><p>Neue Zuweisungen vom Büro erscheinen automatisch hier.</p></section>
       )}
+
+      {shownData.trips.filter(t => t.billingPayerType === 'private' && Number(t.privatePrice) > 0 &&
+        (t.status === TRIP_STATUS.IN_PROGRESS || (t.status === TRIP_STATUS.COMPLETED &&
+          Date.now() - Date.parse(t.completedAt) < 86400000)))
+        .map(t => <SoloTripPayment key={t.id} trip={t} online={offline.enabled ? offline.online : navigator.onLine}/>)}
 
       <section className="driver-upcoming">
         <div className="section-title"><h2>Nächste Fahrten</h2><span>{upcoming.length} geplant</span></div>
@@ -223,5 +250,7 @@ export default function DriverPortal({data,user,onLogout,shiftApi,messagesApi,of
       </section>
       </>}
     </main>
+    {completing&&<DriverCompleteSheet trip={completing} online={deviceOnline} proofRequired={completing.billingPayerType!=='private'} upload={uploadProof}
+      onComplete={()=>{if(active?.id!==completing.id){setError('Die Fahrt hat sich geändert. Bitte Auftrag prüfen.');return false;}return changeStatus(TRIP_STATUS.COMPLETED);}} onClose={()=>setCompleting(null)}/>}
   </div>;
 }

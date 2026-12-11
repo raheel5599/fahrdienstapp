@@ -1,9 +1,10 @@
 import {MAX_DOCUMENT_SIZE,DOCUMENT_TYPES,validateDocumentInput,detectDocumentMime} from '../_shared/documents.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2.117.2';
-const bucket='fahrdienst-expense-documents',headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
+import {withCors} from "../_shared/cors.ts";
+const bucket='fahrdienst-expense-documents',headers={'Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
 const out=(status:number,body:any)=>new Response(JSON.stringify(body),{status,headers});
-Deno.serve(async req=>{
+Deno.serve(withCors(async req=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});if(req.method!=='POST')return out(405,{error:'Ungültige Anfrage.'});
  try{
   const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -46,4 +47,4 @@ Deno.serve(async req=>{
   }
   return out(400,{error:'Unbekannte Aktion.'});
  }catch{return out(500,{error:'Belegablage derzeit nicht erreichbar. Erneut versuchen.'})}
-});
+}));

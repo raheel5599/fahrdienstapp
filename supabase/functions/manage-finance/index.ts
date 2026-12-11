@@ -1,16 +1,18 @@
+import {isTaxiTrip,receiptLabels,taxiBrand} from "../_shared/rideCategories.js";
 import {correctionReason,correctionItems,correctionHeader} from "../_shared/financeCorrections.js";
 import {normalizeProfile,loadIssuerSnapshot} from "../_shared/businessProfile.js";
 import {resolveContract,tripServiceType} from "../_shared/contracts.js";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+import {withCors} from "../_shared/cors.ts";
 
-const h={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const h={"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const out=(s:number,b:any)=>new Response(JSON.stringify(b),{status:s,headers:h});
 const txt=(v:any,n=500)=>{const x=String(v??"").trim().slice(0,n);return x||null};
 const money=(v:any)=>Math.round((Number(v||0)+Number.EPSILON)*100)/100;
 const validVat=(v:any)=>[0,7,19].includes(Number(v))?Number(v):0;
 
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
   if(req.method==="OPTIONS")return new Response("ok",{headers:h});
   const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if(!url||!key)return out(500,{error:"Backend fehlt."});
@@ -81,7 +83,10 @@ Deno.serve(async(req:Request)=>{
   if(body.action==="save_company_profile"){
     if(m.role!=="admin")return out(403,{error:"Nur Administratoren dürfen Unternehmensdaten ändern."});
     let profile;try{profile=normalizeProfile(body.profile)}catch(e){return out(400,{error:e.message})}
-    const {error}=await db.from("billing_profiles").upsert({...profile,business_unit_id:unit.id,updated_at:new Date().toISOString()},{onConflict:"business_unit_id"});
+    const kind=body.kind??"medical";
+    if(!["medical","taxi"].includes(kind)||(kind==="taxi"&&body.businessUnitCode!=="fahrdienst"))return out(400,{error:"Unbekanntes Rechnungsprofil."});
+    const fields=kind==="taxi"?{taxi_profile:profile}:profile;
+    const {error}=await db.from("billing_profiles").upsert({...fields,business_unit_id:unit.id,updated_at:new Date().toISOString()},{onConflict:"business_unit_id"});
     return error?out(400,{error:error.message}):out(200,{ok:true});
   }
   if(body.action==="create_invoice"){
@@ -111,13 +116,22 @@ Deno.serve(async(req:Request)=>{
       const {data}=await db.from("health_insurers").select("id,name,billing_contact,billing_email").eq("id",body.insurerId).eq("organization_id",p.organization_id).maybeSingle();
       insurer=data;
     }
+    const linkedTrips=new Map();
+    for(const id of new Set(items.map((item:any)=>item.tripId).filter(Boolean))){
+      const {data:trip,error}=await db.from("trips").select("service_date,trip_type,customer_mobility").eq("id",id).eq("business_unit_id",unit.id).maybeSingle();
+      if(error||!trip)return out(400,{error:"Fahrt nicht gefunden."});
+      linkedTrips.set(id,trip);
+    }
+    const tripKinds=new Set([...linkedTrips.values()].map(trip=>isTaxiTrip(trip.trip_type)?"taxi":"medical"));
+    if(tripKinds.size>1)return out(400,{error:"Taxi- und Krankenfahrten bitte getrennt abrechnen."});
+    const invoiceKind=body.businessUnitCode==="taxi"?"taxi":([...tripKinds][0]??(body.invoiceBrand==="taxi"?"taxi":"medical"));
+    if(invoiceKind==="taxi"&&body.payerType==="insurer")return out(400,{error:"Für Rechnungen an Krankenkassen bitte den Fahrtbereich Krankenfahrdienst wählen."});
     if(["fahrdienst","taxi"].includes(body.businessUnitCode)&&body.payerType==="insurer"){
       if(!insurer)return out(400,{error:"Krankenkasse fehlt."});
       const dates=[];
       for(const item of items){
         if(item.tripId){
-          const {data:trip}=await db.from("trips").select("service_date,business_unit_id,customer_mobility").eq("id",item.tripId).eq("business_unit_id",unit.id).maybeSingle();
-          if(!trip)return out(400,{error:"Fahrt nicht gefunden."});
+          const trip=linkedTrips.get(item.tripId);
           dates.push({date:trip.service_date,serviceType:tripServiceType(trip)});
         }else{
           if(!/^\d{4}-\d{2}-\d{2}$/.test(body.serviceDate||""))return out(400,{error:"Leistungsdatum für Vertragsprüfung fehlt."});
@@ -132,7 +146,7 @@ Deno.serve(async(req:Request)=>{
     const payerName=payerType==="insurer"?(insurer?.name||txt(body.payerName,180)):(txt(body.payerName,180)||customerName);
     if(!payerName)return out(400,{error:"Rechnungsempfänger fehlt."});
 
-    let issuer;try{issuer=await loadIssuerSnapshot(db,unit.id)}catch(e){return out(409,{error:e.message})}
+    let issuer;try{issuer=await loadIssuerSnapshot(db,unit.id,{kind:invoiceKind,unitCode:body.businessUnitCode})}catch(e){return out(409,{error:e.message})}
     const {data:invoice,error:ie}=await db.from("invoices").insert({
       business_unit_id:unit.id,issuer_snapshot:issuer,service_date:txt(body.serviceDate,10),customer_id:customer?.id||null,insurer_id:insurer?.id||null,
       payer_type:payerType,payer_name:payerName,payer_address:txt(body.payerAddress,300)||(payerType==="private"?customerAddress:null),
@@ -164,7 +178,12 @@ Deno.serve(async(req:Request)=>{
     const {data:original}=await db.from("invoices").select("*").eq("id",body.invoiceId).eq("business_unit_id",unit.id).maybeSingle();
     if(!original||original.document_type!=="invoice"||original.status!=="cancelled")return out(409,{error:"Zuerst die Originalrechnung stornieren."});
     let header,items;
-    try{items=correctionItems(body.items);header=correctionHeader(body,original,await loadIssuerSnapshot(db,unit.id))}catch(e){return out(400,{error:e.message})}
+    try{
+      items=correctionItems(body.items);
+      const kind=original.issuer_snapshot?.trade_name===taxiBrand?"taxi":"medical";
+      const issuer=await loadIssuerSnapshot(db,unit.id,{kind,unitCode:body.businessUnitCode});
+      header=correctionHeader(body,original,issuer);
+    }catch(e){return out(400,{error:e.message})}
     if(original.payer_type==="insurer"&&["fahrdienst","taxi"].includes(body.businessUnitCode)){
       if(!await resolveContract(db,unit.id,p.organization_id,original.insurer_id,header.serviceDate,undefined,body.serviceType==="wheelchair"?"wheelchair":"standard"))return out(409,{error:"Kein gültiger Vertrag am Leistungsdatum. Ersatzrechnung gesperrt."});
     }
@@ -183,17 +202,18 @@ Deno.serve(async(req:Request)=>{
     const allowedTypes=body.businessUnitCode==="taxi"
       ? ["city_trip","airport_trip","courier_trip"]
       : body.businessUnitCode==="fahrdienst"
-        ? ["own_share"]
+        ? Object.keys(receiptLabels)
         : [];
     const receiptType=String(body.receiptType||"");
     if(!allowedTypes.includes(receiptType))return out(400,{error:"Ungültige Quittungsart für diesen Geschäftsbereich."});
-    const labels:any={city_trip:"Stadtfahrt",airport_trip:"Flughafenfahrt",courier_trip:"Kurierfahrt",own_share:"Eigener Anteil"};
+
     const receivedFrom=txt(body.receivedFrom,180);
     if(amount<=0||!receivedFrom)return out(400,{error:"Zahler und Betrag sind erforderlich."});
-    let issuer;try{issuer=await loadIssuerSnapshot(db,unit.id)}catch(e){return out(409,{error:e.message})}
+    const kind=receiptType==="own_share"?"medical":"taxi";
+    let issuer;try{issuer=await loadIssuerSnapshot(db,unit.id,{kind,unitCode:body.businessUnitCode})}catch(e){return out(409,{error:e.message})}
     const {data:receipt,error}=await db.from("receipts").insert({
       business_unit_id:unit.id,issuer_snapshot:issuer,customer_id:body.customerId||null,invoice_id:body.invoiceId||null,
-      received_from:receivedFrom,purpose:labels[receiptType],receipt_type:receiptType,amount,
+      received_from:receivedFrom,purpose:receiptLabels[receiptType],receipt_type:receiptType,amount,
       concession_number:txt(body.concessionNumber,120),from_address:txt(body.fromAddress,300),to_address:txt(body.toAddress,300),
       payment_method:method,payment_date:txt(body.paymentDate,10)||new Date().toISOString().slice(0,10),
       notes:txt(body.notes,1000),created_by:u.user.id
@@ -206,9 +226,11 @@ Deno.serve(async(req:Request)=>{
 
   if(body.action==="cancel_receipt"){
     if(!body.receiptId)return out(400,{error:"Quittung fehlt."});
-    const {error}=await db.from("receipts").update({cancelled_at:new Date().toISOString()}).eq("id",body.receiptId).eq("business_unit_id",unit.id).is("cancelled_at",null);
-    return error?out(400,{error:error.message}):out(200,{ok:true});
+    let reason;
+    try{reason=correctionReason(body.reason);}catch(error){return out(400,{error:error.message});}
+    const {data,error}=await db.rpc("cancel_finance_receipt",{p_unit:unit.id,p_actor:u.user.id,p_receipt:body.receiptId,p_reason:reason});
+    return error?out(409,{error:error.message}):out(200,data);
   }
 
   return out(400,{error:"Unbekannte Aktion."});
-});
+}));

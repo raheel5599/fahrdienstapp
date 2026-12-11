@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {APP_CONFIG} from '../config/app.js';
 import {supabase} from '../lib/supabase.js';
 import {readPages} from './readPages.js';
@@ -11,6 +12,6 @@ export async function loadTripHistory({month,customerId=''}){
 }
 export async function recordTripHistory(trips,decision,note){
  const {data,error}=await supabase.functions.invoke('manage-dispatch',{body:{businessUnitCode:APP_CONFIG.businessUnitCode,action:'record_history',confirmed:true,entries:trips.map(t=>({id:t.id,updatedAt:t.updated_at})),decision,note}});
- if(error){let message=error.message;try{message=(await error.context.json()).error||message;}catch{}throw Error(message);}
+ if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message;}catch{}throw Error(message);}
  if(data?.error)throw Error(data.error);return data;
 }

@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import { APP_CONFIG } from '../config/app.js';
 import { supabase } from '../lib/supabase.js';
 
@@ -31,7 +32,7 @@ export async function loadSchedules(){
 
 async function invoke(body){
   const {data,error}=await supabase.functions.invoke('manage-schedules',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});
-  if(error) return {ok:false,message:error.message||'Terminplanung konnte nicht gespeichert werden.'};
+  if(error) return {ok:false,message:userMessage(error,'Terminplanung konnte nicht gespeichert werden.')};
   if(data?.error) return {ok:false,message:data.error};
   return {ok:true,data};
 }

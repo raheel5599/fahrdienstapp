@@ -1,13 +1,12 @@
+import {usePageData} from './hooks/usePageData.js';
+import {loadDashboardCounts} from './data/dashboardCounts.js';
+import {berlinToday} from './lib/officeTasks.js';
+import centralLogo from '../public/tariq-zentrale-logo.jpeg?inline';
+import DispatchRadio from './components/DispatchRadio.jsx';
 import Messages from './components/Messages.jsx';
-import UtilizationReports from './components/UtilizationReports.jsx';
-import AccountingManagement from './components/AccountingManagement.jsx';
-import ShiftReports from './components/ShiftReports.jsx';
-import FinanceReports from './components/FinanceReports.jsx';
-import DocumentManagement from './components/DocumentManagement.jsx';
-import BusinessSettings from './components/BusinessSettings.jsx';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
-  Activity, BadgeEuro, Bell, BookOpenCheck, Building2, CalendarDays, Car,
+  Activity, BadgeEuro, Bell, BookOpenCheck, Building2, Car,
   ChartNoAxesCombined, CheckCircle2, ChevronDown, CircleUserRound, Clock3,
   FileCheck2, FileText, Gauge, Home, Landmark, MapPinned,
   Menu, MoreHorizontal, MessageSquareText, Plus, ReceiptText, Route, Search, Settings,
@@ -17,19 +16,12 @@ import { APP_CONFIG, ROLES } from './config/app.js';
 import { NAV_PERMISSION, PERMISSIONS, ROLE_LABELS } from './auth/permissions.js';
 import { useAuthSession } from './auth/useAuthSession.js';
 import LoginScreen from './components/LoginScreen.jsx';
-import UserManagement from './components/UserManagement.jsx';
-import ClientManagement from './components/ClientManagement.jsx';
-import ScheduleManagement from './components/ScheduleManagement.jsx';
 import LiveDispatchBoard from './components/LiveDispatchBoard.jsx';
-import TripHistory from './components/TripHistory.jsx';
 import LiveDispatchModal from './components/LiveDispatchModal.jsx';
+// Fahrerportal bewusst nicht nachladen: Der Service Worker cacht nur die in index.html
+// verlinkten Dateien, und das Portal muss nach einem Update auch ohne Empfang starten.
 import DriverPortal from './components/DriverPortal.jsx';
-import DriverManagement from './components/DriverManagement.jsx';
-import VehicleManagement from './components/VehicleManagement.jsx';
-import ContractManagement from './components/ContractManagement.jsx';
-import InvoiceManagement from './components/InvoiceManagement.jsx';
-import ReceiptManagement from './components/ReceiptManagement.jsx';
-import BillingManagement from './components/BillingManagement.jsx';
+import TaskList from './components/TaskList.jsx';
 import { useFleetData } from './hooks/useFleetData.js';
 import { useClientData } from './hooks/useClientData.js';
 import { useScheduleData } from './hooks/useScheduleData.js';
@@ -47,13 +39,34 @@ import {
 } from './domain/trips.js';
 import { usePersistentState } from './lib/storage.js';
 
-const LOGO = APP_CONFIG.logoUrl;
+// Bereiche fürs Büro werden erst beim Öffnen geladen (kleineres Start-Paket).
+const UtilizationReports = lazy(() => import('./components/UtilizationReports.jsx'));
+const AccountingManagement = lazy(() => import('./components/AccountingManagement.jsx'));
+const ShiftReports = lazy(() => import('./components/ShiftReports.jsx'));
+const FinanceReports = lazy(() => import('./components/FinanceReports.jsx'));
+const DocumentManagement = lazy(() => import('./components/DocumentManagement.jsx'));
+const BusinessSettings = lazy(() => import('./components/BusinessSettings.jsx'));
+const UserManagement = lazy(() => import('./components/UserManagement.jsx'));
+const ClientManagement = lazy(() => import('./components/ClientManagement.jsx'));
+const ScheduleManagement = lazy(() => import('./components/ScheduleManagement.jsx'));
+const TripHistory = lazy(() => import('./components/TripHistory.jsx'));
+const DriverManagement = lazy(() => import('./components/DriverManagement.jsx'));
+const VehicleManagement = lazy(() => import('./components/VehicleManagement.jsx'));
+const ContractManagement = lazy(() => import('./components/ContractManagement.jsx'));
+const InvoiceManagement = lazy(() => import('./components/InvoiceManagement.jsx'));
+const ReceiptManagement = lazy(() => import('./components/ReceiptManagement.jsx'));
+const BillingManagement = lazy(() => import('./components/BillingManagement.jsx'));
+
+const LOGO = centralLogo;
+
+function ModuleLoading() {
+  return <div className="module-loading" role="status" aria-live="polite"><span className="module-loading-spinner" aria-hidden="true" />Bereich wird geladen …</div>;
+}
 
 const nav = [
   ['dashboard', 'Dashboard', Home],
-  ['kunden', 'Kundenverwaltung', UsersRound],
-  ['disposition', 'Fahrten / Disposition', Route],
-  ['termine', 'Terminverwaltung', CalendarDays],
+  ['kunden', 'Kunden', UsersRound],
+  ['disposition', 'Disposition', Route],
   ['kassen', 'Kassen & Verträge', ShieldCheck],
   ['abrechnung', 'Abrechnungen', BadgeEuro],
   ['rechnungen', 'Rechnungen', ReceiptText],
@@ -62,9 +75,16 @@ const nav = [
   ['buchhaltung', 'Buchhaltung', Landmark],
   ['berichte', 'Berichte & Statistiken', ChartNoAxesCombined],
   ['dokumente', 'Dokumente', FileCheck2],
-  ['nachrichten', 'Nachrichten', MessageSquareText],
+  ['nachrichten', 'Funk & Nachrichten', MessageSquareText],
   ['einstellungen', 'Einstellungen', Settings],
   ['benutzer', 'Benutzer & Rechte', ShieldCheck]
+];
+
+const navGroups = [
+  ['Betrieb', ['dashboard','disposition','nachrichten','kunden','dokumente']],
+  ['Fuhrpark & Team', ['fahrzeuge','fahrer','benutzer']],
+  ['Finanzen', ['abrechnung','rechnungen','kassen','buchhaltung','berichte']],
+  ['Verwaltung', ['einstellungen']]
 ];
 
 const statusLabel = STATUS_LABELS;
@@ -74,11 +94,18 @@ function StatusPill({ status }) {
   return <span className={`status-pill status-${status}`}><span className="dot" />{statusLabel[status] || status}</span>;
 }
 
+const emptyCounts = {counts: null};
+
 function App() {
-  const { session, loading, login, logout, can } = useAuthSession();
+  const auth = useAuthSession();
+  return <SessionApp key={auth.session?.user?.id ?? 'guest'} {...auth}/>;
+}
+
+function SessionApp({session, loading, login, logout, can}) {
   const [financeTab, setFinanceTab] = useState('invoices');
   const [reportTab,setReportTab]=useState('finance');
   const [billingInitialView,setBillingInitialView]=useState('cases');
+  const [invoiceInitialView,setInvoiceInitialView]=useState('invoices');
   const [dispatchTab,setDispatchTab]=useState('live');
   const [active, setActive] = useState('dashboard');
   const [mobileNav, setMobileNav] = useState(false);
@@ -93,12 +120,28 @@ function App() {
   },[mobileNav]);
   const isStaffSession = Boolean(session && session.user.role !== ROLES.DRIVER);
   const fleet = useFleetData(isStaffSession);
-  const clientData = useClientData(isStaffSession);
-  const scheduleData = useScheduleData(isStaffSession);
+  const page = isStaffSession && can(NAV_PERMISSION[active]) ? active : null;
+  const series = page === 'disposition' && dispatchTab === 'series' && can(PERMISSIONS.SCHEDULE_MANAGE);
+  const planning = series || (isStaffSession && dispatchOpen && can(PERMISSIONS.TRIPS_MANAGE));
+  const needsNames = ['dokumente','abrechnung','rechnungen'].includes(page)
+    || (page === 'disposition' && dispatchTab === 'history');
+  const clientScope = planning ? 'dispatch' : page === 'kunden' ? 'directory' : needsNames ? 'names' : null;
+  const clientData = useClientData(clientScope);
+  const scheduleData = useScheduleData(series);
   const dispatchData = useDispatchData(Boolean(session),session?.user?.id);
-  const contractData = useContractData(isStaffSession);
-  const financeData = useFinanceData(isStaffSession);
-  const billingData = useBillingData(isStaffSession);
+  const invoicesOpen = page === 'rechnungen' && financeTab === 'invoices';
+  const contractData = useContractData(page === 'kassen' || invoicesOpen);
+  const financeData = useFinanceData(page === 'abrechnung' || page === 'rechnungen'
+    || (page === 'berichte' && reportTab === 'finance'));
+  const billingData = useBillingData(page === 'abrechnung' || invoicesOpen ? page : null);
+  const today = berlinToday();
+  const dashboardScope = page === 'dashboard' && (dispatchData.unit || !dispatchData.loading) ? JSON.stringify({
+    today, billing: can(PERMISSIONS.BILLING_MANAGE), invoices: can(PERMISSIONS.INVOICES_MANAGE),
+    customers: can(PERMISSIONS.CUSTOMERS_MANAGE),
+    upcoming: [...new Set(dispatchData.trips.filter(t => t.customerId && t.date >= today
+      && [TRIP_STATUS.OPEN,TRIP_STATUS.PLANNED].includes(t.status)).map(t => t.customerId))].sort()
+  }) : null;
+  const dashboard = usePageData(dashboardScope, loadDashboardCounts, emptyCounts);
   const drivers = fleet.remote ? fleet.drivers : demoDrivers;
   const setDriverState = fleet.remote ? (() => {}) : setDemoDrivers;
   const activeTrips = session?.mode === 'supabase' ? [] : trips;
@@ -125,8 +168,14 @@ function App() {
 
   const user = session.user;
   const visibleNav = nav.filter(([id]) => can(NAV_PERMISSION[id]));
-  const mobileTabs=[['dashboard','Start',Home],['disposition','Fahrten',Route],['kunden','Kunden',UsersRound],['termine','Termine',CalendarDays]].filter(([id])=>can(NAV_PERMISSION[id]));
-  const navigate=id=>{setActive(id);setMobileNav(false);window.scrollTo({top:0,behavior:'instant'})};
+  const mobileTabs=[['dashboard','Start',Home],['disposition','Fahrten',Route],['kunden','Kunden',UsersRound],['nachrichten','Funk',MessageSquareText]].filter(([id])=>can(NAV_PERMISSION[id]));
+  const navigate=id=>{if(id==='rechnungen')setInvoiceInitialView('invoices');if(id==='disposition')setDispatchTab('live');setActive(id);setMobileNav(false);window.scrollTo({top:0,behavior:'instant'})};
+  // Sprung aus der Aufgabenliste: erst navigieren (setzt Standardansicht), dann gezielte Ansicht wählen.
+  const openTask=({page,view})=>{
+    navigate(page);
+    if(page==='abrechnung')setBillingInitialView(view||'cases');
+    if(page==='rechnungen'){setFinanceTab('invoices');setInvoiceInitialView(view||'invoices');}
+  };
   const todayLabel=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date());
 
   const updateTripStatus = (tripId, status) => {
@@ -174,15 +223,20 @@ function App() {
     <div className="app-shell">
       <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
         <div className="sidebar-brand">
-          <img src={LOGO} alt="TARIQ Krankenfahrdienst" />
+          <img className="central-sidebar-logo" src={centralLogo} alt="TARIQ TAXI ZENTRALE"/>
           <button className="icon-button close-nav" onClick={() => setMobileNav(false)} aria-label="Menü schließen"><X /></button>
         </div>
         <nav aria-label="Hauptmenü">
-          {visibleNav.map(([id, label, Icon]) => (
-            <button key={id} className={active === id ? 'active' : ''} aria-current={active===id?'page':undefined} onClick={() => navigate(id)}>
-              <Icon size={19}/><span>{label}</span>
-            </button>
-          ))}
+          {navGroups.map(([label, ids]) => {
+            const entries = ids.map(id => visibleNav.find(item => item[0] === id)).filter(Boolean);
+            return entries.length > 0 && <React.Fragment key={label}>
+              <div className="nav-section">{label}</div>
+              {entries.map(([id, title, Icon]) => <button key={id} className={active === id ? 'active' : ''}
+                aria-current={active === id ? 'page' : undefined} onClick={() => navigate(id)}>
+                <Icon size={19}/><span>{title}</span>
+              </button>)}
+            </React.Fragment>;
+          })}
         </nav>
         <div className="sidebar-foot">
           <div><span className="online-dot" /> System online</div>
@@ -196,7 +250,7 @@ function App() {
         <header className="topbar">
           <div className="topbar-left">
             <button className="icon-button menu-button" aria-label="Menü öffnen" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}><Menu /><span className="mobile-menu-label">Menü</span></button>
-            <div className="topbar-brand"><span className="desktop-brand">TARIQ · Verwaltung</span><span className="mobile-brand">TARIQ Fahrdienst</span></div>
+            <div className="topbar-brand"><img className="central-header-logo" src={centralLogo} alt="TARIQ TAXI ZENTRALE"/></div>
           </div>
           <div className="topbar-actions">
 
@@ -211,32 +265,31 @@ function App() {
         <section className={`page page-${active}`}>
           <div className="page-heading">
             <div>
-              <p className="eyebrow">TARIQ KRANKENFAHRDIENST</p>
-              <h1>{active === 'dashboard' ? <><span className="desktop-page-title">Übersicht & Live-Disposition</span><span className="mobile-page-title">Hallo {user.name?.split(' ')[0]||'und willkommen'}</span></> : nav.find(n => n[0] === active)?.[1]}</h1>
-              <p className="desktop-page-description">Alle wichtigen Abläufe zentral steuern, dokumentieren und abrechnen.</p>
+
+              <h1>{active === 'dashboard' ? <><span className="desktop-page-title">Betriebsübersicht</span><span className="mobile-page-title">Hallo {user.name?.split(' ')[0]||'und willkommen'}</span></> : nav.find(n => n[0] === active)?.[1]}</h1>
               {active==='dashboard'&&<p className="mobile-page-date">{todayLabel}</p>}
             </div>
             <div className="heading-actions">
-              {can(PERMISSIONS.TRIPS_MANAGE) && <button className="primary-button" onClick={() => setDispatchOpen(true)}><Plus size={18}/> Neue Fahrt</button>}
+              {['dashboard','disposition'].includes(active) && can(PERMISSIONS.TRIPS_MANAGE) && <button className="primary-button" onClick={() => setDispatchOpen(true)}><Plus size={18}/> Neue Fahrt</button>}
             </div>
           </div>
 
+          {can(PERMISSIONS.MESSAGES_USE) && <div hidden={active !== 'nachrichten'}><DispatchRadio user={user}/></div>}
+          <Suspense fallback={<ModuleLoading />}>
           {active === 'einstellungen' && can(PERMISSIONS.SETTINGS_MANAGE) ? (
             <BusinessSettings />
           ) : active === 'benutzer' && can(PERMISSIONS.USERS_MANAGE) ? (
             <UserManagement drivers={drivers} currentUser={user} />
           ) : active === 'kunden' && can(PERMISSIONS.CUSTOMERS_MANAGE) ? (
-            <ClientManagement data={clientData} trips={dispatchData.trips} />
+            <ClientManagement data={clientData} trips={dispatchData.trips} canReview={can(PERMISSIONS.BILLING_MANAGE)} />
           ) : active === 'dokumente' && can(PERMISSIONS.DOCUMENTS_MANAGE) ? (
             <DocumentManagement clients={clientData.clients} trips={dispatchData.trips} />
           ) : active === 'rechnungen' && can(PERMISSIONS.INVOICES_MANAGE) ? (
-            <div><div className="module-tabs finance-tabs" aria-label="Finanzdokumente"><button className={financeTab==='invoices'?'active':''} onClick={()=>setFinanceTab('invoices')}>Rechnungen</button><button className={financeTab==='receipts'?'active':''} onClick={()=>setFinanceTab('receipts')}>Quittungen</button></div>{financeTab==='invoices'?<InvoiceManagement data={financeData} clients={clientData.clients} contracts={contractData} billingCases={billingData.cases} onBillingRefresh={billingData.refresh} onOpenBilling={view=>{setBillingInitialView(view||'cases');setActive('abrechnung')}} />:<ReceiptManagement data={financeData} clients={clientData.clients} />}</div>
+            <div><div className="module-tabs finance-tabs" aria-label="Finanzdokumente"><button className={financeTab==='invoices'?'active':''} onClick={()=>setFinanceTab('invoices')}>Rechnungen</button><button className={financeTab==='receipts'?'active':''} onClick={()=>setFinanceTab('receipts')}>Quittungen</button></div>{financeTab==='invoices'?<InvoiceManagement key={invoiceInitialView} initialView={invoiceInitialView} data={financeData} clients={clientData.clients} onClientsRefresh={clientData.refresh} canSendEpost={user.role===ROLES.ADMIN} contracts={contractData} billingCases={billingData.cases} onBillingRefresh={billingData.refresh} onOpenBilling={view=>{setBillingInitialView(view||'cases');setActive('abrechnung')}} />:<ReceiptManagement data={financeData} clients={clientData.clients} onBillingRefresh={billingData.refresh} />}</div>
           ) : active === 'abrechnung' && can(PERMISSIONS.BILLING_MANAGE) ? (
-            <BillingManagement initialView={billingInitialView} data={billingData} financeData={financeData} onFinanceRefresh={financeData.refresh} clients={clientData.clients} trips={dispatchData.trips} />
+            <BillingManagement canSendEpost={user.role===ROLES.ADMIN} initialView={billingInitialView} data={billingData} financeData={financeData} onFinanceRefresh={financeData.refresh} clients={clientData.clients} trips={dispatchData.trips} />
           ) : active === 'kassen' && can(PERMISSIONS.CONTRACTS_MANAGE) ? (
             <ContractManagement data={contractData} />
-          ) : active === 'termine' && can(PERMISSIONS.SCHEDULE_MANAGE) ? (
-            <ScheduleManagement data={scheduleData} clients={clientData.clients} />
           ) : active === 'fahrer' && can(PERMISSIONS.DRIVERS_MANAGE) ? (
             <DriverManagement canEditDrivers={user.role===ROLES.ADMIN} drivers={drivers} vehicles={fleet.vehicles} loading={fleet.loading} error={fleet.error} refresh={fleet.refresh} />
           ) : active === 'fahrzeuge' && can(PERMISSIONS.VEHICLES_MANAGE) ? (
@@ -248,18 +301,40 @@ function App() {
           ) : active === 'berichte' && can(PERMISSIONS.REPORTS_VIEW) ? (
             <div><div className="module-tabs finance-tabs" aria-label="Berichtsart"><button className={reportTab==='finance'?'active':''} onClick={()=>setReportTab('finance')}>Rechnungen & Kostenträger</button><button className={reportTab==='shifts'?'active':''} onClick={()=>setReportTab('shifts')}>Schichten & Kilometer</button><button className={reportTab==='utilization'?'active':''} onClick={()=>setReportTab('utilization')}>Fahrer & Fahrzeuge</button></div>{reportTab==='finance'?<FinanceReports data={financeData}/>:reportTab==='shifts'?<ShiftReports drivers={drivers}/>:<UtilizationReports/>}</div>
           ) : active === 'disposition' ? (
-            <div><div className="module-tabs finance-tabs" aria-label="Fahrtenansicht"><button className={dispatchTab==='live'?'active':''} onClick={()=>setDispatchTab('live')}>Live-Disposition</button><button className={dispatchTab==='history'?'active':''} onClick={()=>setDispatchTab('history')}>Fahrtenhistorie</button></div>{dispatchTab==='history'?<TripHistory clients={clientData.clients} onRecorded={()=>Promise.all([dispatchData.refresh(),billingData.refresh()])}/>:<LiveDispatchBoard data={dispatchData} drivers={drivers} vehicles={fleet.vehicles} onNew={()=>setDispatchOpen(true)} onEdit={id=>setDispatchOpen(id)}/>}</div>
+            <div>
+              <div className="module-tabs finance-tabs dispatch-tabs" aria-label="Fahrtenansicht">
+                <button className={dispatchTab==='live'?'active':''} onClick={()=>setDispatchTab('live')}>Live-Disposition</button>
+                {can(PERMISSIONS.SCHEDULE_MANAGE)&&<button className={dispatchTab==='series'?'active':''} onClick={()=>setDispatchTab('series')}>Serienfahrten</button>}
+                <button className={dispatchTab==='history'?'active':''} onClick={()=>setDispatchTab('history')}>Fahrtenhistorie</button>
+              </div>
+              {dispatchTab==='series' && can(PERMISSIONS.SCHEDULE_MANAGE) ?
+                <ScheduleManagement data={scheduleData} clients={clientData.clients}/> : dispatchTab==='history' ?
+                <TripHistory clients={clientData.clients} onRecorded={dispatchData.refresh}/> :
+                <LiveDispatchBoard data={dispatchData} drivers={drivers} vehicles={fleet.vehicles} onNew={date=>setDispatchOpen({date})} onEdit={id=>setDispatchOpen(id)}/>}
+            </div>
           ) : active === 'dashboard' ? (
+            <>
+            <TaskList
+              can={can}
+              trips={dispatchData.trips}
+              counts={dashboard.counts}
+              vehicles={fleet.vehicles}
+              drivers={fleet.drivers}
+              loading={dispatchData.loading||dashboard.loading}
+              incomplete={Boolean(dispatchData.error||dashboard.error||fleet.error)}
+              onOpen={openTask}
+            />
             <LiveDispatchBoard
               data={dispatchData}
-              drivers={drivers}
+              summaryOnly
               vehicles={fleet.vehicles}
-              onNew={() => setDispatchOpen(true)}
-              onEdit={id => setDispatchOpen(id)}
+              onOpenDispatch={() => navigate('disposition')}
             />
+            </>
           ) : (
             <ModulePlaceholder active={active} onNewTrip={() => setDispatchOpen(true)} />
           )}
+          </Suspense>
         </section>
       </main>
 
@@ -269,8 +344,8 @@ function App() {
       </nav>
 
       {dispatchOpen && can(PERMISSIONS.TRIPS_MANAGE) && (
-        <LiveDispatchModal
-          trip={dispatchOpen === true ? null : dispatchData.trips.find(item => item.id === dispatchOpen)}
+        <LiveDispatchModal initialDate={dispatchOpen?.date}
+          trip={typeof dispatchOpen==='string' ? dispatchData.trips.find(item => item.id === dispatchOpen) : null}
           trips={dispatchData.trips}
           clients={clientData.clients}
           drivers={drivers}
@@ -402,7 +477,7 @@ function DriverApp({ trips, driverName, currentTrip, onStatus, onLogout, user })
   return (
     <div className="driver-app">
       <header className="driver-topbar">
-        <img src={LOGO} alt="TARIQ Krankenfahrdienst" />
+        <span className="central-wordmark">{APP_CONFIG.name}</span>
         <div className="driver-online"><span className="online-dot"/> Online · verfügbar</div>
         <div className="driver-select">
           <div className="driver-identity"><strong>{user.name}</strong><span>{ROLE_LABELS[user.role]}</span></div>

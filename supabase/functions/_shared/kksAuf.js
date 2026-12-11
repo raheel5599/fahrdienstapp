@@ -24,10 +24,10 @@ function byteLength(bytes, label) {
  * PKCS#7 envelope produced from clearBytes by the signing/encryption step.
  * This serializer does not inspect or authenticate that envelope.
  */
-export function createKksTestAuf({
+function createKksAuf({
   clearBytes, securedBytes, recipientPhysicalIk, transferNumber,
   createdAt, sentAt, replyEmail = '',
-}) {
+}, {indicator, prefix}) {
   const clearSize = byteLength(clearBytes, 'Nutzdatei');
   const securedSize = byteLength(securedBytes, 'Transportdatei');
   // Check the outer CMS ContentInfo type (envelopedData), not its cryptographic integrity.
@@ -43,8 +43,8 @@ export function createKksTestAuf({
     ? String.fromCharCode(...clearBytes.subarray(0, end)).split('+')
     : [];
   const [, syntax, senderIk, recipientIk, , , , logicalName] = fields;
-  if (fields.length !== 12 || fields[0] !== 'UNB' || syntax !== 'UNOC:3' || fields[11] !== '0') {
-    throw new Error('Nur §302-Nutzdateien mit Testindikator 0 werden unterstützt.');
+  if (fields.length !== 9 || fields[0] !== 'UNB' || syntax !== 'UNOC:3' || fields[8] !== indicator) {
+    throw new Error('Nur §302-Nutzdateien mit Testindikator ' + indicator + ' werden unterstützt.');
   }
   const ik = /^[0-9]{9}$/;
   if (![senderIk, recipientIk, recipientPhysicalIk].every(value => typeof value === 'string' && ik.test(value))) {
@@ -64,7 +64,7 @@ export function createKksTestAuf({
   const sending = timestamp(sentAt);
   if (sentAt < createdAt) throw new Error('Versandzeit liegt vor der Erstellungszeit.');
 
-  const transferName = 'TSOL0' + String(transferNumber).padStart(3, '0');
+  const transferName = prefix + String(transferNumber).padStart(3, '0');
   const record = [
     '500000', '01', '00000348', '000', transferName, ' '.repeat(5),
     senderIk.padEnd(15), senderIk.padEnd(15),
@@ -79,4 +79,12 @@ export function createKksTestAuf({
   if (record.length !== 348) throw new Error('Der Auftragssatz muss genau 348 Bytes haben.');
   // All emitted characters are ASCII, which is byte-identical to ISO-8859-1.
   return {transferName, orderName: transferName + '.AUF', orderBytes: new TextEncoder().encode(record)};
+}
+
+export function createKksTestAuf(options) {
+  return createKksAuf(options, {indicator: '0', prefix: 'TSOL0'});
+}
+
+export function createKksRealAuf(options) {
+  return createKksAuf(options, {indicator: '2', prefix: 'ESOL0'});
 }

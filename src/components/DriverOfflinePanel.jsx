@@ -1,8 +1,9 @@
+import {userMessage} from '../lib/errors.js';
 import React,{useState} from 'react';
 import {STATUS_LABELS} from '../domain/trips.js';
 export default function DriverOfflinePanel({offline,blocked}){
  const [resolving,setResolving]=useState(false),[confirmed,setConfirmed]=useState(false),[error,setError]=useState('');
- async function discard(){try{await offline.discard();setResolving(false);setConfirmed(false);setError('')}catch(e){setError(e.message)}}
+ async function discard(){try{await offline.discard();setResolving(false);setConfirmed(false);setError('')}catch(e){setError(userMessage(e))}}
  return <section className="driver-offline panel" aria-label="Offline und Übertragung">
   <strong>{offline.online?'Verbindung verfügbar':'Offline · gespeicherte Aufträge'}</strong>
   <p>{offline.queue.length} Fahrtmeldung(en) noch nicht übertragen{offline.syncing?' · Übertragung läuft …':''}</p>

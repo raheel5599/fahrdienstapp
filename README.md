@@ -68,3 +68,12 @@ Unter **Abrechnungen → Kassenabrechnung** werden bestehende Kassenrechnungen g
 AOK-Vertragsvorlagen und vertragsabhängige Positionsauswahl: [AOK-Verträge 2026](docs/aok-contracts-2026.md). Weiterhin ausschließlich Testvorbereitung.
 
 Lokale Zertifikatsanfrage ohne dakota (noch nicht in der produktiven Weboberfläche): [ITSG-Antragserzeugung](tools/itsg-request/README.md). Echte Schlüssel ausschließlich auf dem dauerhaft verfügbaren eigenen Rechner erzeugen und sichern.
+
+## Sicherheit und Auslieferung
+
+- `nginx.conf` mit `nginx-security-headers.conf`: Content-Security-Policy, HSTS, `X-Frame-Options`, `nosniff`, Referrer- und Permissions-Policy. Gebaute Dateien unter `/assets/` werden ein Jahr gecacht (Dateiname enthält Hash), `index.html` und `sw.js` nie. gzip ist aktiv.
+- Die CSP erlaubt Verbindungen nur zur eigenen Domain und zu `*.supabase.co`. Wird ein anderes Backend oder ein externes Bild/Skript eingebunden, muss die CSP ergänzt werden.
+- Edge Functions beantworten Browser-Anfragen nur von `https://app.tariq-fahrdienst.de` und `https://app.tariq-taxizentrale.de` (`supabase/functions/_shared/cors.ts`, gemeinsam mit der Taxi-App). Für lokale Entwicklung gegen das echte Backend das Supabase-Secret `ALLOWED_ORIGINS` setzen, z. B. `http://localhost:5173`.
+- Logos liegen lokal unter `public/brand/` und werden vom Service Worker für den Offline-Betrieb gecacht. Oberfläche: Taxizentrale-Logo; Rechnungen/Quittungen: Krankenfahrdienst-Logo (`APP_CONFIG.documentLogoUrl`).
+- Bürobereiche werden erst beim Öffnen nachgeladen; das Fahrerportal bleibt bewusst im Hauptpaket, damit es offline startet.
+- Technische Fehler (Netzwerk, Sitzung, Programmfehler) werden über `src/lib/errors.js` in verständliche Hinweise übersetzt; Datumsanzeigen über `src/lib/format.js`.

@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import ContractPositionCatalog from './ContractPositionCatalog.jsx';
 import {AOK_CONTRACT_PRESETS,aokPresetDraft} from '../../supabase/functions/_shared/aokContracts.js';
 import React,{useMemo,useState} from 'react';
@@ -28,7 +29,7 @@ export default function ContractManagement({data,api={saveContract,saveInsurer}}
   const fd=Object.fromEntries(new FormData(e.currentTarget));fd.active=fd.active==='true';
   let tariffLines;
   if(modal.type==='contract'){
-   try{tariffLines=normalizeTariffLines(lines);if(fd.active&&!tariffLines.some(x=>x.active))throw new Error('Mindestens eine aktive Tarifposition hinterlegen.');}catch(x){setError(x.message);return;}
+   try{tariffLines=normalizeTariffLines(lines);if(fd.active&&!tariffLines.some(x=>x.active))throw new Error('Mindestens eine aktive Tarifposition hinterlegen.');}catch(x){setError(userMessage(x));return;}
   }
   setSaving(true);
   const r=modal.type==='insurer'?await api.saveInsurer({...fd,insurerId:modal.row.id}):await api.saveContract({...fd,contractId:modal.row.id,contractScope:scope,tariffLines});

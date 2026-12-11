@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {readPages,readByIds} from './readPages.js';
 import {APP_CONFIG} from '../config/app.js';
 import {supabase} from '../lib/supabase.js';
@@ -15,14 +16,14 @@ export async function loadFinance(){
  const invoiceItems=await readByIds(invoices.map(i=>i.id),ids=>supabase.from('invoice_items').select('*',{count:'exact'}).in('invoice_id',ids).order('sort_order').order('id'));
  return {unit:u,invoices,invoiceBalances:balances,patientBalances,reminderSettings,reminders,receipts,invoiceItems};
 }
-async function invoke(body){const {data,error}=await supabase.functions.invoke('manage-finance',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});if(error){let message=error.message;try{message=(await error.context.json()).error||message;}catch{}return{ok:false,message:message||'Speichern fehlgeschlagen.'};}if(data?.error)return{ok:false,message:data.error};return{ok:true,data};}
+async function invoke(body){const {data,error}=await supabase.functions.invoke('manage-finance',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message;}catch{}return{ok:false,message:message||'Speichern fehlgeschlagen.'};}if(data?.error)return{ok:false,message:data.error};return{ok:true,data};}
 export const createInvoice=input=>invoke({action:'create_invoice',...input});
 export const setInvoiceStatus=(invoiceId,status)=>invoke({action:'set_invoice_status',invoiceId,status});
 export const createReceipt=input=>invoke({action:'create_receipt',...input});
-export const cancelReceipt=receiptId=>invoke({action:'cancel_receipt',receiptId});
+export const cancelReceipt=(receiptId,reason)=>invoke({action:'cancel_receipt',receiptId,reason});
 
 export async function loadCompanyProfile(){const u=await unit();const {data,error}=await supabase.from("billing_profiles").select("*").eq("business_unit_id",u.id).maybeSingle();if(error)throw error;return data||{};}
-export const saveCompanyProfile=profile=>invoke({action:"save_company_profile",profile});
+export const saveCompanyProfile=(profile,kind="medical")=>invoke({action:"save_company_profile",profile,kind});
 
 export const cancelInvoice=(invoiceId,reason)=>invoke({action:"cancel_invoice",invoiceId,reason});
 export const replaceInvoice=(invoiceId,input)=>invoke({action:"replace_invoice",invoiceId,...input});
@@ -38,3 +39,14 @@ export const cancelPatientPayment=(paymentId,reason)=>invoke({action:"cancel_pat
 
 export async function loadPatientReminderSettings(){const r=await invoke({action:"patient_reminder_config"});if(!r.ok)throw Error(r.message);return r.data;}
 export const savePatientReminderSettings=input=>invoke({action:"save_patient_reminder_settings",...input});
+
+export async function invoicePost(action,invoiceId,details={}){
+ const {data,error}=await supabase.functions.invoke('send-epost',{body:{action,invoiceId,...details}});
+ if(error){
+  let message;
+  try{message=(await error.context.json()).error;}catch{}
+  throw Error(message||'E-POST-Anfrage konnte nicht bestätigt werden.');
+ }
+ if(data?.error)throw Error(data.error);
+ return data;
+}

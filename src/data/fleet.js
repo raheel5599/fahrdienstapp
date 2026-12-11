@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import { APP_CONFIG } from '../config/app.js';
 import { supabase } from '../lib/supabase.js';
 
@@ -107,7 +108,7 @@ async function invokeFleet(body) {
   const { data, error } = await supabase.functions.invoke('manage-fleet', {
     body: { ...body, businessUnitCode: APP_CONFIG.businessUnitCode }
   });
-  if(error){let message=error.message;try{message=(await error.context.json()).error||message}catch{}return {ok:false,message:message||'Fuhrpark konnte nicht gespeichert werden.'};}
+  if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message}catch{}return {ok:false,message:message||'Fuhrpark konnte nicht gespeichert werden.'};}
   if (data?.error) return { ok: false, message: data.error };
   return { ok: true, data };
 }

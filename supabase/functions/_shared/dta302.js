@@ -89,8 +89,16 @@ export function normalizeRecord(record, route, today = berlinDate()) {
   if (record.zadActive) throw Error('Rechnung ist bereits einem ZAD-Lauf zugeordnet.');
   if (i.id !== c.invoice_id || i.customer_id !== p.id || i.insurer_id !== h.id || t.id !== c.trip_id || t.customer_id !== p.id || i.service_date !== t.service_date || i.payer_type !== 'insurer' || c.customer_id !== p.id || c.insurer_id !== h.id) throw Error('Rechnungs- und Fahrtbezug widersprüchlich.');
   if (c.copay_rule_version !== 1 || Number(c.direction_count) !== 1) throw Error('Eigenanteil und Fahrtrichtung zuerst in der Abrechnung prüfen.');
-  if (route && c.contract_id !== route.contractId) throw Error('Abrechnungsfall gehört zu einem anderen Vertrag. Passende Kassenanbindung auswählen.');
-  const contractActk=plain(record.contract?.contract_number).replace(/\s/g,'');
+  const contract = record.contract;
+  const contractActk=plain(contract?.contract_number).replace(/\s/g,'');
+  const sharedDakRoute = h.ik_number === '105830016' && contractActk === '4694402' &&
+    contract?.id === c.contract_id && contract.insurer_id === h.id &&
+    contract.business_unit_id === c.business_unit_id && contract.contract_scope === 'individual' &&
+    contract.contract_group === 'dak' && ['standard', 'wheelchair'].includes(contract.service_type);
+  if (route && sharedDakRoute && (route.payerIk !== '105830016' || route.recipientIk !== '107436557' || route.tariff !== '94402')) {
+    throw Error('DAK-Anbindung für LEGS 4694402 prüfen: Kostenträger, Emmendingen und Tarif 94402.');
+  }
+  if (route && c.contract_id !== route.contractId && !sharedDakRoute) throw Error('Abrechnungsfall gehört zu einem anderen Vertrag. Passende Kassenanbindung auswählen.');
   if(/^4606(?:280|460)$/.test(contractActk)&&route?.tariff!==contractActk.slice(2))throw Error('Tarifkennzeichen passt nicht zum AOK-Vertrag.');
   const date = day(t.service_date, 'Leistungsdatum');
   if (date > today) throw Error('Leistungsdatum liegt in der Zukunft.');
@@ -163,7 +171,8 @@ function message(type, reference, body, version) {
   return [segment('UNH', ref, [type, version, '0', '0']), ...body, segment('UNT', String(body.length + 2).padStart(6, '0'), ref)];
 }
 function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {}) {
-  if (mode !== 'test') throw Error('Echtversand erst nach bestätigtem Annahmestellentest und eingerichteter Verschlüsselung freischalten.');
+  if (!['test','real'].includes(mode)) throw Error('Unbekannter §302-Exportmodus.');
+  if (mode==='real' && context.records?.length!==1) throw Error('Eine ausgestellte Originalrechnung für die Echtlieferung erforderlich.');
   if (!Number.isSafeInteger(reference) || reference < 1 || reference > 99999) throw Error('Lieferungsreferenz muss zwischen 1 und 99999 liegen.');
   const date = berlinDate(new Date(createdAt));
   const version = taVersion(date), route = normalizeRoute(context.route || {});
@@ -174,15 +183,29 @@ function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {})
   const sender = rows[0].issuer.ik_number, logicalName = `SL${sender.slice(2, 8)}S${date.slice(5, 7)}`;
   const hhmm = new Intl.DateTimeFormat('de-DE', {timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).format(new Date(createdAt)).replace(':', '');
   const ref = String(reference).padStart(5, '0');
-  const messages = [];
+  const grouped = rows.length > 1;
+  const invoiceNumber = grouped ? `TEST-${date.slice(0,4)}-${ref}` : rows[0].invoiceNumber;
+  const issueDate = grouped ? date : rows[0].issueDate;
+  const rec = segment('REC', [invoiceNumber, '0'], issueDate.replaceAll('-', ''), '1');
+  const fkt = segment('FKT', '01', '', sender, route.payerIk, rows[0].cardIk);
+  const totals = new Map();
+  function addTotals(key, row) {
+    const current = totals.get(key) || { payer: 0n, gross: 0n, copay: 0n };
+    totals.set(key, { payer: current.payer + row.payer, gross: current.gross + row.gross, copay: current.copay + row.copay });
+  }
+  for (const row of rows) {
+    addTotals('00', row);
+    addTotals({'1': '11', '3': '31', '5': '51'}[row.status[0]] || '99', row);
+  }
+  const ga = [
+    segment('FKT', '01', '', sender, route.payerIk, rows[0].cardIk, sender), rec,
+    ...Array.from(totals, ([key, value]) => numericSegment('GES', [key, number(value.payer), number(value.gross), value.copay ? number(value.copay) : ''], [1, 2, 3])),
+    segment('NAM', textField(rows[0].issuer.company_name,30,'Firmenname'), '', '', textField(rows[0].issuer.email,70,'E-Mail',false)),
+  ];
+  const la = [fkt, rec];
   rows.forEach((r, index) => {
-    const fkt = segment('FKT', '01', '', sender, route.payerIk, r.cardIk);
-    const rec = segment('REC', [r.invoiceNumber, '0'], r.issueDate.replaceAll('-', ''), '1');
-    const status = {'1': '11', '3': '31', '5': '51'}[r.status[0]] || '99';
-    const ges = st => numericSegment('GES', [st, number(r.payer), number(r.gross), r.copay ? number(r.copay) : ''], [1, 2, 3]);
-    const ga = [segment('FKT', '01', '', sender, route.payerIk, r.cardIk, sender), rec, ges('00'), ges(status), segment('NAM', textField(r.issuer.company_name,30,'Firmenname'), '', '', textField(r.issuer.email,70,'E-Mail',false))];
-    const la = [fkt, rec, segment('INV', r.kvnr, r.status, '', String(index + 1)), segment('NAD', r.patient.lastName, r.patient.firstName, r.patient.birthDate.replaceAll('-', ''), r.patient.street, r.patient.postalCode, r.patient.city),
-      segment('KTL', '1', r.pickup.street, r.pickup.postalCode, '', r.pickup.city, r.destination.street, r.destination.postalCode, '', r.destination.city)];
+    la.push(segment('INV', r.kvnr, r.status, '', String(index + 1)), segment('NAD', r.patient.lastName, r.patient.firstName, r.patient.birthDate.replaceAll('-', ''), r.patient.street, r.patient.postalCode, r.patient.city),
+      segment('KTL', '1', r.pickup.street, r.pickup.postalCode, '', r.pickup.city, r.destination.street, r.destination.postalCode, '', r.destination.city));
     r.positions.forEach(p => la.push(numericSegment('EKT', [['46', route.tariff], p.code, p.quantity, p.price, r.date.replaceAll('-', ''), p.km], [2, 3, 5])));
     if (r.copay) {
       const roundedPercent = (r.gross + 5n) / 10n;
@@ -191,25 +214,35 @@ function createSingleDta302(context, {reference, createdAt, mode = 'test'} = {})
     la.push(segment('ZKT', r.meta.bsnr, r.meta.lanr, r.code, r.meta.prescriptionDate.replaceAll('-', '')));
     if (r.approval) la.push(segment('SKZ', r.approval.number, r.approval.date.replaceAll('-', ''), r.approval.type));
     la.push(numericSegment('BES', [number(r.gross), r.copay ? number(r.copay) : ''], [0, 1]));
-    messages.push(...message('SLGA', index * 2 + 1, ga, version), ...message('SLLA', index * 2 + 2, la, version));
   });
-  // Standard EDIFACT UNB unused 0029/0031/0032 are retained pending receiver confirmation.
-  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, '', '', '', '0'), ...messages, segment('UNZ', String(rows.length * 2).padStart(6, '0'), ref)].join('');
+  const messages = [...message('SLGA', 1, ga, version), ...message('SLLA', 2, la, version)];
+  // §302 TA1: Testindikator 0035 follows Anwendungsreferenz 0026 directly.
+  const text = [segment('UNB', ['UNOC', '3'], sender, route.recipientIk, [date.replaceAll('-', ''), hhmm], ref, 'E', logicalName, mode==='real'?'2':'0'), ...messages, segment('UNZ', '000002', ref)].join('');
   latin1(text);
-  return {text, logicalName, physicalName: `TSOL0${String(reference % 1000).padStart(3, '0')}`, version, reference, mode: 'test', count: rows.length,
+  return {text, invoiceNumber, logicalName, physicalName: `${mode==='real'?'ESOL0':'TSOL0'}${String(reference % 1000).padStart(3, '0')}`, version, reference, mode, count: rows.length,
     grossCents: String(rows.reduce((s,r) => s+r.gross,0n)), copayCents: String(rows.reduce((s,r) => s+r.copay,0n)), payerCents: String(rows.reduce((s,r) => s+r.payer,0n)),
-    notice: 'Unverschlüsselte TEST-Nutzdaten, Testindikator 0. Keine Zahlung, kein Versandnachweis. Auftragsdatei, Verschlüsselung/Signatur, Annahmestellentest und Originalbelegweg sind separat erforderlich.'};
+    notice: mode==='real'?'Unverschlüsselte Echtnutzdaten. Für die Übermittlung signieren und verschlüsseln.':'Unverschlüsselte TEST-Nutzdaten, Testindikator 0. Keine Zahlung, kein Versandnachweis. Auftragsdatei, Verschlüsselung/Signatur, Annahmestellentest und Originalbelegweg sind separat erforderlich.'};
 }
 
 // Keep each already-issued invoice as its own Gesamtrechnung/file. Never create a
 // second invoice or silently invent a collective invoice number for existing bills.
 export function createDta302(context, {reference, createdAt, mode = 'test'} = {}) {
+  if (mode !== 'test') throw Error('Echtversand erst nach bestätigtem Annahmestellentest und eingerichteter Verschlüsselung freischalten.');
   if (!context.records?.length || context.records.length > 100) throw Error('1 bis 100 Rechnungen auswählen.');
   if (new Set(context.records.map(r => r.invoice?.id)).size !== context.records.length) throw Error('Doppelte Rechnung in der Auswahl.');
   if (new Set(context.records.map(r => r.invoice?.invoice_number)).size !== context.records.length) throw Error('Doppelte Rechnungsnummer in der Auswahl.');
   if (!Number.isSafeInteger(reference) || reference < 1 || reference > 99999) throw Error('Ungültige Lieferungsreferenz.');
+  if (context.packaging === 'grouped-test-v1') {
+    const file = createSingleDta302(context, {reference, createdAt, mode});
+    return {files: [{...file, sourceInvoiceNumbers: context.records.map(record => record.invoice.invoice_number)}],
+      count: 1, mode: 'test', createdAt};
+  }
   const files = context.records.map((record, index) => ({...createSingleDta302({...context, records: [record]}, {reference: ((reference - 1 + index) % 99999) + 1, createdAt, mode}), invoiceNumber: record.invoice.invoice_number}));
   return {files, count: files.length, mode: 'test', createdAt};
+}
+
+export function createDta302RealFile(context, options) {
+  return createSingleDta302(context, {...options, mode: 'real'});
 }
 
 export async function dtaFingerprint(record, route) {

@@ -1,7 +1,12 @@
+import {useClientRecord} from '../hooks/useClientData.js';
+import {usePageData} from '../hooks/usePageData.js';
+import {loadCustomerCases} from '../data/billing.js';
+const emptyCases = {cases: []};
+import BillingDocumentReview from './BillingDocumentReview.jsx';
 import DocumentManagement from './DocumentManagement.jsx';
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useMemo,useState} from 'react';
 import {
-  BadgeEuro,CalendarDays,FileCheck2,MapPin,Plus,Search,ShieldCheck,
+  BadgeEuro,Building2,CalendarDays,FileCheck2,MapPin,Plus,Search,ShieldCheck,
   Stethoscope,UserRoundCheck,UsersRound,X
 } from 'lucide-react';
 import ClientEditor from './ClientEditor.jsx';
@@ -15,7 +20,7 @@ const mobilityLabel={
   other:'Sonstiges'
 };
 
-export default function ClientManagement({data,trips=[]}){
+export default function ClientManagement({data,trips=[],canReview=false}){
   const [query,setQuery]=useState('');
   const [selectedId,setSelectedId]=useState(null);
   const [editor,setEditor]=useState(null);
@@ -23,26 +28,22 @@ export default function ClientManagement({data,trips=[]}){
   const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
 
-  const selected=useMemo(
-    ()=>data.clients.find(item=>item.id===selectedId)||null,
-    [data.clients,selectedId]
-  );
-
-  useEffect(()=>{
-    if(selectedId&&!selected&&data.clients.length) setSelectedId(data.clients[0].id);
-  },[selectedId,selected,data.clients]);
+  const record = useClientRecord(selectedId);
+  const selected = record.client;
+  const reviewId = canReview && tab === 'billing-documents' ? selected?.id : null;
+  const billing = usePageData(reviewId, loadCustomerCases, emptyCases);
 
   const filtered=useMemo(()=>{
     const q=query.trim().toLowerCase();
     if(!q)return data.clients;
     return data.clients.filter(item=>[
       item.fullName,item.customerNumber,item.city,item.phone,item.email,
-      item.insurances?.[0]?.insurer_name
+      item.insurerName
     ].filter(Boolean).join(' ').toLowerCase().includes(q));
   },[data.clients,query]);
 
   const refresh=async(message='')=>{
-    await data.refresh();
+    await Promise.all([data.refresh(),record.refresh()]);
     if(message)setNotice(message);
   };
 
@@ -50,17 +51,17 @@ export default function ClientManagement({data,trips=[]}){
     <div className="client-toolbar panel">
       <div>
         <p className="eyebrow">KUNDENVERWALTUNG</p>
-        <h2>Patienten & Stammkunden</h2>
+        <h2>Kunden & Firmen</h2>
         <p>Stammdaten, Kasse, Zuzahlung, häufige Ziele und Genehmigungen zentral verwalten.</p>
       </div>
-      <button className="primary-button" onClick={()=>setEditor({})}><Plus size={17}/> Kunde anlegen</button>
+      <button className="primary-button" onClick={()=>setEditor({})}><Plus size={17}/> Kunde oder Firma anlegen</button>
     </div>
 
     <div className="client-stats">
       <Metric label="Kunden gesamt" value={data.clients.length}/>
       <Metric label="Stammkunden" value={data.clients.filter(item=>item.isRegular).length}/>
       <Metric label="Rollstuhl" value={data.clients.filter(item=>item.mobility==='wheelchair').length}/>
-      <Metric label="Mit Kasse" value={data.clients.filter(item=>item.insurances?.length).length}/>
+      <Metric label="Mit Kasse" value={data.clients.filter(item=>item.hasInsurance).length}/>
     </div>
 
     {notice&&<div className="users-notice">{notice}<button onClick={()=>setNotice('')}><X size={15}/></button></div>}
@@ -73,9 +74,9 @@ export default function ClientManagement({data,trips=[]}){
           {data.loading?<div className="users-loading">Kunden werden geladen …</div>:filtered.length===0?
             <div className="client-empty"><UsersRound/><h3>Noch keine Kunden</h3><p>Lege den ersten Kunden an.</p></div>:
             filtered.map(item=><button key={item.id} className={`client-row ${selectedId===item.id?'selected':''}`} onClick={()=>{setSelectedId(item.id);setTab('overview');}}>
-              <span className="client-avatar">{item.firstName?.slice(0,1)}{item.lastName?.slice(0,1)}</span>
+              <span className="client-avatar">{item.customerType==='company'?<Building2 size={17}/>:<>{item.firstName?.slice(0,1)}{item.lastName?.slice(0,1)}</>}</span>
               <span className="client-row-main"><strong>{item.fullName}</strong><small>{item.customerNumber} · {item.city||'Ort fehlt'}</small></span>
-              <span className="client-row-meta"><strong>{item.insurances?.[0]?.insurer_name||'Keine Kasse'}</strong><small>{mobilityLabel[item.mobility]||item.mobility}</small></span>
+              <span className="client-row-meta"><strong>{item.customerType==='company'?'Firma':item.insurerName||'Keine Kasse'}</strong>{item.customerType!=='company'&&<small>{mobilityLabel[item.mobility]||item.mobility}</small>}</span>
               <span className={`account-status ${item.active?'active':'blocked'}`}><span/>{item.active?'Aktiv':'Inaktiv'}</span>
             </button>)
           }
@@ -83,9 +84,11 @@ export default function ClientManagement({data,trips=[]}){
       </section>
 
       <section className="panel client-record">
-        {!selected?
+        {record.loading ? <p role="status">Kundenakte wird geladen …</p> :
+          record.error ? <div role="alert">{record.error} <button className="secondary-button" onClick={record.refresh}>Erneut laden</button></div> :
+          !selected?
           <div className="client-empty large"><UserRoundCheck/><h3>Kundenakte auswählen</h3><p>Links einen Kunden auswählen oder einen neuen Kunden anlegen.</p></div>:
-          <>
+          <React.Fragment key={selected.id}>
             <div className="client-record-head">
               <div>
                 <p className="eyebrow">{selected.customerNumber}</p>
@@ -97,23 +100,31 @@ export default function ClientManagement({data,trips=[]}){
 
             <div className="client-tabs">
               <Tab active={tab==='overview'} onClick={()=>setTab('overview')} icon={UsersRound} text="Übersicht"/>
-              <Tab active={tab==='insurance'} onClick={()=>setTab('insurance')} icon={ShieldCheck} text="Kasse"/>
+              {selected.customerType!=='company'&&<Tab active={tab==='insurance'} onClick={()=>setTab('insurance')} icon={ShieldCheck} text="Kasse"/>}
               <Tab active={tab==='destinations'} onClick={()=>setTab('destinations')} icon={MapPin} text="Ziele"/>
+              {canReview && selected.customerType !== 'company' && <Tab active={tab==='billing-documents'} onClick={()=>setTab('billing-documents')} icon={FileCheck2} text="Belege je Fahrt"/>}
               <Tab active={tab==='documents'} onClick={()=>setTab('documents')} icon={FileCheck2} text="Originalbelege"/>
-              <Tab active={tab==='approvals'} onClick={()=>setTab('approvals')} icon={FileCheck2} text="Verordnung"/>
+              {selected.customerType!=='company'&&<Tab active={tab==='approvals'} onClick={()=>setTab('approvals')} icon={FileCheck2} text="Verordnung"/>}
             </div>
 
+            {tab==='billing-documents' && canReview && selected.customerType !== 'company' && (
+              billing.loading ? <p role="status">Abrechnungsfahrten werden geladen …</p> :
+              billing.error ? <div role="alert">{billing.error} <button className="secondary-button" onClick={billing.refresh}>Erneut laden</button></div> :
+              <BillingDocumentReview key={selected.id}
+                caseIds={billing.cases.filter(item=>item.customer_id===selected.id && item.payer_type==='insurer').map(item=>item.id)}
+                clients={[selected]} trips={trips}/>
+            )}
             {tab==='documents'&&<DocumentManagement key={selected.id} clients={[selected]} customerId={selected.id} trips={trips}/>}
             {tab==='overview'&&<Overview client={selected}/>}
-            {tab==='insurance'&&<InsuranceTab client={selected} onSaved={()=>refresh('Kassendaten wurden gespeichert.')} onError={setError}/>}
+            {selected.customerType!=='company'&&tab==='insurance'&&<InsuranceTab client={selected} onSaved={()=>refresh('Kassendaten wurden gespeichert.')} onError={setError}/>}
             {tab==='destinations'&&<DestinationTab client={selected} onSaved={()=>refresh('Ziel wurde gespeichert.')} onError={setError}/>}
-            {tab==='approvals'&&<ApprovalTab client={selected} onSaved={()=>refresh('Verordnung / Genehmigung wurde gespeichert.')} onError={setError}/>}
-          </>
+            {selected.customerType!=='company'&&tab==='approvals'&&<ApprovalTab client={selected} onSaved={()=>refresh('Verordnung / Genehmigung wurde gespeichert.')} onError={setError}/>}
+          </React.Fragment>
         }
       </section>
     </div>
 
-    {editor&&<ClientEditor client={editor.id?editor:null} onClose={()=>setEditor(null)} onSaved={async message=>{setEditor(null);await refresh(message);}}/>}
+    {editor&&<ClientEditor client={editor.id?editor:null} onClose={()=>setEditor(null)} onSaved={async (message,customer)=>{setEditor(null);await refresh(message);if(customer.id){setSelectedId(customer.id);setTab('overview');}}}/>}
   </section>;
 }
 
@@ -122,21 +133,23 @@ function Tab({active,onClick,icon:Icon,text}){return <button className={active?'
 
 function Overview({client}){
   const primary=client.insurances?.[0];
+  const company=client.customerType==='company';
   return <div className="client-overview">
     <div className="client-summary-grid">
-      <Summary icon={Stethoscope} label="Mobilität" value={mobilityLabel[client.mobility]||client.mobility}/>
-      <Summary icon={ShieldCheck} label="Krankenkasse" value={primary?.insurer_name||'Nicht hinterlegt'}/>
-      <Summary icon={BadgeEuro} label="Zuzahlung" value={primary?.exempt?(primary.exempt_until?'Befreiung bis '+primary.exempt_until:'Befreit'):primary?'Automatisch je Fahrt':'Nicht hinterlegt'}/>
+      {!company&&<Summary icon={Stethoscope} label="Mobilität" value={mobilityLabel[client.mobility]||client.mobility}/>}
+      {!company&&<Summary icon={ShieldCheck} label="Krankenkasse" value={primary?.insurer_name||'Nicht hinterlegt'}/>}
+      {!company&&<Summary icon={BadgeEuro} label="Zuzahlung" value={primary?.exempt?(primary.exempt_until?'Befreiung bis '+primary.exempt_until:'Befreit'):primary?'Automatisch je Fahrt':'Nicht hinterlegt'}/>}
       <Summary icon={CalendarDays} label="Stammkunde" value={client.isRegular?'Ja':'Nein'}/>
     </div>
     <div className="client-info-grid">
+      <Info label="Privatabrechnung" value={client.privateBillingCycle==='monthly'?'Monatlich':'Einzeln'}/>
       <Info label="Telefon" value={client.phone||'—'}/>
       <Info label="E-Mail" value={client.email||'—'}/>
-      <Info label="Geburtsdatum" value={client.birthDate?new Date(client.birthDate).toLocaleDateString('de-DE'):'—'}/>
-      <Info label="Begleitperson" value={client.companionRequired?'Erforderlich':'Nein'}/>
-      <Info label="Hilfe Ein-/Aussteigen" value={client.needsAssistance?'Ja':'Nein'}/>
+      {!company&&<Info label="Geburtsdatum" value={client.birthDate?new Date(client.birthDate).toLocaleDateString('de-DE'):'—'}/>}
+      {!company&&<Info label="Begleitperson" value={client.companionRequired?'Erforderlich':'Nein'}/>}
+      {!company&&<Info label="Hilfe Ein-/Aussteigen" value={client.needsAssistance?'Ja':'Nein'}/>}
       <Info label="Häufige Ziele" value={String(client.destinations?.length||0)}/>
-      <Info label="Genehmigungen" value={String(client.authorizations?.length||0)}/>
+      {!company&&<Info label="Genehmigungen" value={String(client.authorizations?.length||0)}/>}
       <Info label="Status" value={client.active?'Aktiv':'Inaktiv'}/>
     </div>
     {client.notes&&<div className="client-note"><strong>Notiz</strong><p>{client.notes}</p></div>}
@@ -173,8 +186,8 @@ function InsuranceTab({client,onSaved,onError}){
       <label><span>Krankenkasse</span><input value={form.insurerName} onChange={e=>set('insurerName',e.target.value)} required/></label>
       <label><span>Kostenträgerkennung</span><input value={form.insurerCode} onChange={e=>set('insurerCode',e.target.value)}/></label>
       <label><span>Versichertennummer</span><input value={form.insuranceNumber} onChange={e=>set('insuranceNumber',e.target.value)}/></label>
-      <label><span>Tarif / Vertrag</span><input value={form.tariffId} onChange={e=>set('tariffId',e.target.value)} placeholder="z. B. AOK Hessen"/></label>
-      <label><span>Zuzahlung je Fahrtrichtung</span><input readOnly value="Automatisch · 5148: 5 € · sonst 5–10 €"/></label>
+      <label><span>Tarif / Vertrag</span><input disabled value="Automatisch nach Fahrtag"/></label>
+      <label><span>Zuzahlung je Fahrtrichtung</span><input readOnly value="Automatisch · 10 % · 5–10 €"/></label>
       <label><span>Befreit bis</span><input type="date" value={form.exemptUntil} onChange={e=>set('exemptUntil',e.target.value)} disabled={!form.exempt}/></label>
       <label className="checkbox-label wide"><input type="checkbox" checked={form.exempt} onChange={e=>set('exempt',e.target.checked)}/><span>Zuzahlungsbefreit</span></label>
     </div>

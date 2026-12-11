@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React,{useEffect,useMemo,useState} from 'react';
 import {Download,Files,RefreshCw} from 'lucide-react';
 import {loadBilling} from '../data/billing.js';
@@ -11,7 +12,7 @@ export default function BillingBatch({load=reload,save=saveSubmission}){
  const [snapshot,setSnapshot]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selection,setSelection]=useState([]),[preview,setPreview]=useState(null),[message,setMessage]=useState('');
  const now=new Date(),month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
  const [from,setFrom]=useState(month+'-01'),[until,setUntil]=useState(''),[insurerId,setInsurerId]=useState('');
- async function refresh(){setBusy(true);setError('');setSelection([]);try{const next=await load();buildBillingBatch(next.data,next.finance);setSnapshot(next)}catch(e){setSnapshot(null);setError(e.message||'Abrechnungsdaten konnten nicht geladen werden.')}finally{setBusy(false)}}
+ async function refresh(){setBusy(true);setError('');setSelection([]);try{const next=await load();buildBillingBatch(next.data,next.finance);setSnapshot(next)}catch(e){setSnapshot(null);setError(userMessage(e,'Abrechnungsdaten konnten nicht geladen werden.'))}finally{setBusy(false)}}
  useEffect(()=>{refresh()},[load]);
  const invalid=Boolean(from&&until&&from>until);
  const rows=useMemo(()=>snapshot&&!invalid?buildBillingBatch(snapshot.data,snapshot.finance,{from,until,insurerId}):[],[snapshot,from,until,insurerId,invalid]);
@@ -30,7 +31,7 @@ export default function BillingBatch({load=reload,save=saveSubmission}){
    if(kind==='save'){const result=await save(current);setMessage(`ZAD-Lauf ${result.number} gespeichert. In der ZAD-Übersicht fortsetzen.`);await refresh();}
    else if(kind==='preview')setPreview(renderBillingBatch(current));
    else{const blob=new Blob([batchCsv(current)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`Sammelabrechnung_${from||'gesamt'}_${until||'offen'}.csv`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-  }catch(e){setError(e.message||'Export fehlgeschlagen.')}finally{setBusy(false)}
+  }catch(e){setError(userMessage(e,'Export fehlgeschlagen.'))}finally{setBusy(false)}
  }
  return <section className="batch-panel">
   <div className="batch-heading"><div><p className="eyebrow">KASSENABRECHNUNG</p><h2>Sammelabrechnung vorbereiten</h2></div><button className="secondary-button" disabled={busy} onClick={refresh}><RefreshCw size={17}/>Aktualisieren</button></div>

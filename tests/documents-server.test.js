@@ -6,10 +6,10 @@ import * as rules from '../supabase/functions/_shared/documents.js';
 const pdf=new Blob(['%PDF-1.7\nExample'],{type:'application/pdf'});
 function setup(){
  const rows={app_profiles:[{id:'user',organization_id:'org',active:true}],business_units:[{id:'unit',organization_id:'org',code:'fahrdienst',active:true}],memberships:[{user_id:'user',business_unit_id:'unit',role:'office',active:true}],customers:[{id:'customer',organization_id:'org'}],customer_business_units:[{customer_id:'customer',business_unit_id:'unit'}],customer_authorizations:[{id:'approval',customer_id:'customer',authorization_type:'approval'}],trips:[{id:'trip',customer_id:'customer',business_unit_id:'unit'}],customer_documents:[]};
- const writes=[],storageCalls=[];let file=pdf;const db={auth:{getUser:async()=>({data:{user:{id:'user'}}})},storage:{from(bucket){assert.equal(bucket,rules.DOCUMENT_BUCKET);return {download:async path=>{storageCalls.push(['download',path]);return {data:file}},remove:async paths=>{storageCalls.push(['remove',paths]);return {error:null}},createSignedUrl:async(path,seconds)=>{storageCalls.push(['sign',path,seconds]);return {data:{signedUrl:'https://example.test/private.pdf'}}}}}},from(table){let filters=[],insert,patch,single=false;const q={select(){return q},eq(k,v){filters.push(r=>r[k]===v);return q},maybeSingle(){single=true;return q},insert(v){insert=v;return q},update(v){patch=v;return q},then(resolve,reject){try{let data=(rows[table]||[]).filter(r=>filters.every(f=>f(r)));if(insert){writes.push({table,insert});rows[table].push(insert);data=[insert]}if(patch){writes.push({table,patch});data.forEach(r=>Object.assign(r,patch))}return Promise.resolve({data:single?data[0]||null:data,error:null}).then(resolve,reject)}catch(e){return Promise.reject(e).then(resolve,reject)}}};return q}};
+ const writes=[],storageCalls=[];let file=pdf;const db={auth:{getUser:async()=>({data:{user:{id:'user'}}})},storage:{from(bucket){assert.equal(bucket,rules.DOCUMENT_BUCKET);return {download:async path=>{storageCalls.push(['download',path]);return {data:file}},remove:async paths=>{storageCalls.push(['remove',paths]);return {error:null}},createSignedUrl:async(path,seconds)=>{storageCalls.push(['sign',path,seconds]);return {data:{signedUrl:'https://example.test/private.pdf'}}}}}},from(table){let filters=[],insert,patch,single=false;const q={select(){return q},eq(k,v){filters.push(r=>r[k]===v);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},maybeSingle(){single=true;return q},insert(v){insert=v;return q},update(v){patch=v;return q},then(resolve,reject){try{let data=(rows[table]||[]).filter(r=>filters.every(f=>f(r)));if(insert){writes.push({table,insert});rows[table].push(insert);data=[insert]}if(patch){writes.push({table,patch});data.forEach(r=>Object.assign(r,patch))}return Promise.resolve({data:single?data[0]||null:data,count:data.length,error:null}).then(resolve,reject)}catch(e){return Promise.reject(e).then(resolve,reject)}}};return q}};
  return {db,rows,writes,storageCalls,setFile:v=>file=v};
 }
-async function call(s,body){const source=fs.readFileSync('supabase/functions/manage-documents/index.ts','utf8').replace(/^import .*;\n/gm,'');const {code}=await transform(source,{loader:'ts'});let handle;new Function('Deno','createClient',...Object.keys(rules),code)({env:{get:()=> 'test'},serve:f=>handle=f},()=>s.db,...Object.values(rules));const response=await handle(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer token','Content-Type':'application/json'},body:JSON.stringify({businessUnitCode:'fahrdienst',...body})}));return {status:response.status,body:await response.json()};}
+async function call(s,body){const source=fs.readFileSync('supabase/functions/manage-documents/index.ts','utf8').replace(/^import .*;\n/gm,'');const {code}=await transform(source,{loader:'ts'});let handle;new Function('Deno','createClient','withCors',...Object.keys(rules),code)({env:{get:()=> 'test'},serve:f=>handle=f},()=>s.db,handler=>handler,...Object.values(rules));const response=await handle(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer token','Content-Type':'application/json'},body:JSON.stringify({businessUnitCode:'fahrdienst',...body})}));return {status:response.status,body:await response.json()};}
 const input={action:'prepare',customerId:'customer',kind:'approval',mimeType:'application/pdf',size:pdf.size,fileName:'genehmigung.pdf',authorizationId:'approval',tripId:'trip'};
 async function prepare(s){const r=await call(s,input);assert.equal(r.status,200);return r.body.id;}
 test('driver, inactive account and inactive membership cannot prepare or read files',async()=>{
@@ -49,4 +49,50 @@ test('transport proof upload requires exact scoped trip and cannot link an autho
  const s=setup();let r=await call(s,{...input,kind:'transport_proof',authorizationId:null,tripId:null});assert.equal(r.status,400);assert.equal(s.writes.length,0);
  r=await call(s,{...input,kind:'transport_proof',authorizationId:null});assert.equal(r.status,200);assert.equal(s.rows.customer_documents[0].trip_id,'trip');assert.equal(s.rows.customer_documents[0].kind,'transport_proof');
  const docId=r.body.id;await call(s,{action:'finalize',documentId:docId});r=await call(s,{action:'link',documentId:docId,tripId:null});assert.equal(r.status,400);
+});
+
+const jpeg=new Blob([new Uint8Array([255,216,255,224,0,16,74,70,73,70,0,1])],{type:'image/jpeg'});
+function driverSetup(trip={}){
+ const s=setup();
+ s.rows.memberships[0]={user_id:'user',business_unit_id:'unit',role:'driver',driver_id:'driver-1',active:true};
+ Object.assign(s.rows.trips[0],{driver_id:'driver-1',status:'in_fahrt',completed_at:null},trip);
+ s.setFile(jpeg);
+ return s;
+}
+const proof={action:'prepare',customerId:'customer',kind:'transport_proof',mimeType:'image/jpeg',size:jpeg.size,fileName:'transportschein.jpg',title:'Transportschein',tripId:'trip'};
+
+test('driver can upload a transport proof photo for an own running trip',async()=>{
+ const s=driverSetup();
+ const prepared=await call(s,proof);
+ assert.equal(prepared.status,200);
+ assert.equal(s.rows.customer_documents[0].kind,'transport_proof');
+ assert.equal(s.rows.customer_documents[0].trip_id,'trip');
+ const finalized=await call(s,{action:'finalize',documentId:prepared.body.id});
+ assert.equal(finalized.status,200);
+ assert.equal(s.rows.customer_documents[0].status,'ready');
+});
+
+test('driver upload is limited to own trips, transport proofs, images and the trip time window',async()=>{
+ assert.equal((await call(driverSetup({driver_id:'driver-2'}),proof)).status,400,'fremde Fahrt');
+ assert.equal((await call(driverSetup({status:'geplant'}),proof)).status,400,'Fahrt noch nicht angekommen');
+ assert.equal((await call(driverSetup({status:'abgeschlossen',completed_at:new Date(Date.now()-25*3600*1000).toISOString()}),proof)).status,400,'älter als 24 Stunden');
+ assert.equal((await call(driverSetup({status:'abgeschlossen',completed_at:new Date(Date.now()-3600*1000).toISOString()}),proof)).status,200,'kurz nach Fahrtende erlaubt');
+ assert.equal((await call(driverSetup(),{...proof,kind:'approval',authorizationId:'approval'})).status,403,'keine Genehmigungen');
+ assert.equal((await call(driverSetup(),{...proof,mimeType:'application/pdf',size:pdf.size,fileName:'x.pdf'})).status,400,'keine PDFs');
+ assert.equal((await call(driverSetup(),{...proof,tripId:undefined})).status,400,'Fahrt erforderlich');
+ const noProfile=driverSetup();noProfile.rows.memberships[0].driver_id=null;
+ assert.equal((await call(noProfile,proof)).status,400,'ohne Fahrerprofil');
+});
+
+test('driver cannot read, archive or link documents and is capped per trip',async()=>{
+ const s=driverSetup();
+ for(const action of ['preview','archive','restore','link'])assert.equal((await call(s,{action,documentId:'x'})).status,403,action);
+ for(let i=0;i<6;i++)assert.equal((await call(s,proof)).status,200);
+ assert.equal((await call(s,proof)).status,400,'höchstens 6 Belege je Fahrt');
+});
+
+test('driver cannot finalize uploads prepared by someone else',async()=>{
+ const s=driverSetup();
+ s.rows.customer_documents.push({id:'foreign',business_unit_id:'unit',customer_id:'customer',kind:'transport_proof',status:'pending',created_by:'office-user',storage_path:'unit/foreign.jpg',size_bytes:jpeg.size,mime_type:'image/jpeg'});
+ assert.equal((await call(s,{action:'finalize',documentId:'foreign'})).status,404);
 });

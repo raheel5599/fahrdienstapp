@@ -1,13 +1,14 @@
 import {normalizeTariffLines} from "../_shared/tariffs.js";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+import {withCors} from "../_shared/cors.ts";
 
-const h={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const h={"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const out=(s:number,b:any)=>new Response(JSON.stringify(b),{status:s,headers:h});
 const txt=(v:any)=>{const x=String(v??"").trim();return x||null};
 const num=(v:any)=>Math.max(0,Number(v||0));
 
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
   if(req.method==="OPTIONS") return new Response("ok",{headers:h});
   const url=Deno.env.get("SUPABASE_URL"), key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if(!url||!key) return out(500,{error:"Backend fehlt."});
@@ -66,4 +67,4 @@ Deno.serve(async(req:Request)=>{
     const {error}=await q; return error?out(400,{error:error.message}):out(200,{ok:true});
   }
   return out(400,{error:"Unbekannte Aktion."});
-});
+}));

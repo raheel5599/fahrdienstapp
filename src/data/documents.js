@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {APP_CONFIG} from '../config/app.js';
 import {supabase} from '../lib/supabase.js';
 import {DOCUMENT_BUCKET,validateDocumentInput,detectDocumentMime} from '../../supabase/functions/_shared/documents.js';
@@ -5,7 +6,7 @@ export const DOCUMENT_PAGE_SIZE=50;
 async function invoke(body){
  if(!supabase)throw new Error('Dokumente benötigen eine Anmeldung am Backend.');
  const {data,error}=await supabase.functions.invoke('manage-documents',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});
- if(error){let message=error.message;try{message=(await error.context.json()).error||message}catch{}throw new Error(message||'Dokument konnte nicht gespeichert werden.');}
+ if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message}catch{}throw new Error(message||'Dokument konnte nicht gespeichert werden.');}
  if(data?.error)throw new Error(data.error);return data;
 }
 export async function listDocuments({customerId,kind,status='ready',offset=0}={}){
@@ -23,14 +24,14 @@ export async function uploadDocument(file,input){
  const prepared=await invoke({action:'prepare',...body});let uploaded=false;
  try{
   const {error}=await supabase.storage.from(DOCUMENT_BUCKET).upload(prepared.path,file,{contentType:body.mimeType,cacheControl:'0',upsert:false});
-  if(error)throw new Error(error.message||'Datei konnte nicht hochgeladen werden.');uploaded=true;
+  if(error)throw new Error(userMessage(error,'Datei konnte nicht hochgeladen werden.'));uploaded=true;
   // Retry finalization once for a transient network error; the server action is idempotent.
   try{return await invoke({action:'finalize',documentId:prepared.id})}catch(first){
    try{return await invoke({action:'finalize',documentId:prepared.id})}catch{throw first}
   }
  }catch(error){
   await invoke({action:'abort',documentId:prepared.id}).catch(()=>{});
-  if(uploaded)throw new Error(error.message+' Falls die Datei noch nicht in der Liste erscheint, den Upload erneut versuchen.');
+  if(uploaded)throw new Error(userMessage(error)+' Falls die Datei noch nicht in der Liste erscheint, den Upload erneut versuchen.');
   throw error;
  }
 }

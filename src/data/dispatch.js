@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import { APP_CONFIG } from '../config/app.js';
 import { supabase } from '../lib/supabase.js';
 
@@ -71,7 +72,7 @@ async function invoke(body){
   const {data,error}=await supabase.functions.invoke('manage-dispatch',{
     body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}
   });
-  if(error){let message=error.message;try{message=(await error.context.json()).error||message}catch{}return {ok:false,httpStatus:error.context?.status||0,message:message||'Disposition konnte nicht gespeichert werden.'};}
+  if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message}catch{}return {ok:false,httpStatus:error.context?.status||0,message:message||'Disposition konnte nicht gespeichert werden.'};}
   if(data?.error) return {ok:false,message:data.error};
   return {ok:true,data};
 }
@@ -81,3 +82,13 @@ export const assignTrip=(tripId,driverId,vehicleId)=>invoke({action:'assign_trip
 export const updateTripStatus=(tripId,status)=>invoke({action:'update_status',tripId,status});
 export const syncDriverStatus=input=>invoke({action:'update_status',...input});
 export const cancelTrip=tripId=>invoke({action:'cancel_trip',tripId});
+
+export async function loadRecentDestinations(customerId,direction,signal){
+  if (!supabase || !customerId) return [];
+  const unit=await getUnit();
+  const {data,error}=await supabase.rpc('recent_customer_destinations',{
+    p_unit:unit.id,p_customer:customerId,p_direction:direction
+  }).abortSignal(signal);
+  if(error) throw error;
+  return (data||[]).map(row=>row.address);
+}
