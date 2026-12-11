@@ -239,7 +239,7 @@ function App() {
           ) : active === 'benutzer' && can(PERMISSIONS.USERS_MANAGE) ? (
             <UserManagement drivers={drivers} currentUser={user} />
           ) : active === 'kunden' && can(PERMISSIONS.CUSTOMERS_MANAGE) ? (
-            <ClientManagement data={clientData} trips={dispatchData.trips} />
+            <ClientManagement data={clientData} trips={dispatchData.trips} billing={can(PERMISSIONS.BILLING_MANAGE) ? billingData : null} />
           ) : active === 'dokumente' && can(PERMISSIONS.DOCUMENTS_MANAGE) ? (
             <DocumentManagement clients={clientData.clients} trips={dispatchData.trips} />
           ) : active === 'rechnungen' && can(PERMISSIONS.INVOICES_MANAGE) ? (

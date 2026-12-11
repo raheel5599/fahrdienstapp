@@ -1,3 +1,4 @@
+import BillingDocumentReview from './BillingDocumentReview.jsx';
 import DocumentManagement from './DocumentManagement.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
 import {
@@ -15,7 +16,7 @@ const mobilityLabel={
   other:'Sonstiges'
 };
 
-export default function ClientManagement({data,trips=[]}){
+export default function ClientManagement({data,trips=[],billing=null}){
   const [query,setQuery]=useState('');
   const [selectedId,setSelectedId]=useState(null);
   const [editor,setEditor]=useState(null);
@@ -99,10 +100,18 @@ export default function ClientManagement({data,trips=[]}){
               <Tab active={tab==='overview'} onClick={()=>setTab('overview')} icon={UsersRound} text="Übersicht"/>
               {selected.customerType!=='company'&&<Tab active={tab==='insurance'} onClick={()=>setTab('insurance')} icon={ShieldCheck} text="Kasse"/>}
               <Tab active={tab==='destinations'} onClick={()=>setTab('destinations')} icon={MapPin} text="Ziele"/>
+              {billing && selected.customerType !== 'company' && <Tab active={tab==='billing-documents'} onClick={()=>setTab('billing-documents')} icon={FileCheck2} text="Belege je Fahrt"/>}
               <Tab active={tab==='documents'} onClick={()=>setTab('documents')} icon={FileCheck2} text="Originalbelege"/>
               {selected.customerType!=='company'&&<Tab active={tab==='approvals'} onClick={()=>setTab('approvals')} icon={FileCheck2} text="Verordnung"/>}
             </div>
 
+            {tab==='billing-documents' && billing && selected.customerType !== 'company' && (
+              billing.loading ? <p role="status">Abrechnungsfahrten werden geladen …</p> :
+              billing.error ? <div role="alert">{billing.error} <button className="secondary-button" onClick={billing.refresh}>Erneut laden</button></div> :
+              <BillingDocumentReview key={selected.id}
+                caseIds={billing.cases.filter(item=>item.customer_id===selected.id && item.payer_type==='insurer').map(item=>item.id)}
+                clients={[selected]} trips={trips}/>
+            )}
             {tab==='documents'&&<DocumentManagement key={selected.id} clients={[selected]} customerId={selected.id} trips={trips}/>}
             {tab==='overview'&&<Overview client={selected}/>}
             {selected.customerType!=='company'&&tab==='insurance'&&<InsuranceTab client={selected} onSaved={()=>refresh('Kassendaten wurden gespeichert.')} onError={setError}/>}
