@@ -692,3 +692,5 @@ html.installed-app .topbar .logout-button{background:#1b1e22;border-color:#353a4
 .swipe-handle:disabled{background:#9ca3af;box-shadow:none;cursor:not-allowed}
 .swipe-handle:focus-visible{outline:3px solid #111827;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.swipe-handle{transition:none!important}}
+.login-brand .central-login-logo{width:min(300px,100%);max-height:110px;height:auto;border-radius:10px;object-position:left center}
+@media (max-width:800px){.login-brand .central-login-logo{width:min(240px,80vw);max-height:84px}}

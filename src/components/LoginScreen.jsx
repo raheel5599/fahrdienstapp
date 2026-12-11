@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { LockKeyhole, LogIn, ShieldCheck, UserRound } from 'lucide-react';
-import { APP_CONFIG } from '../config/app.js';
 import { getDemoUsers, isDemoAuthEnabled } from '../auth/useAuthSession.js';
 import { ROLE_LABELS } from '../auth/permissions.js';
+import centralLogo from '../../public/tariq-zentrale-logo.jpeg?inline';
 
 export default function LoginScreen({ onLogin }) {
   const demoUsers = getDemoUsers();
@@ -31,7 +31,7 @@ export default function LoginScreen({ onLogin }) {
     <main className="login-page">
       <section className="login-card">
         <div className="login-brand">
-          <strong className="central-login-wordmark">{APP_CONFIG.name}</strong>
+          <img className="central-login-logo" src={centralLogo} alt="TARIQ TAXI ZENTRALE"/>
 
           <h1>Interne Verwaltung</h1>
           <span>Disposition · Fahrer · Kunden · Abrechnung</span>
