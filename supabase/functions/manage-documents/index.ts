@@ -4,6 +4,11 @@ import {createClient} from "npm:@supabase/supabase-js@2.117.2";
 import {withCors} from "../_shared/cors.ts";
 const headers={"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const out=(status:number,body:any)=>new Response(JSON.stringify(body),{status,headers});
+const DRIVER_ACTIONS=['prepare','finalize','abort'];
+const DRIVER_MIME_TYPES=['image/jpeg','image/png','image/webp'];
+const DRIVER_TRIP_STATUSES=['angekommen','in_fahrt','abgeschlossen'];
+const DRIVER_UPLOAD_WINDOW_MS=24*60*60*1000;
+const DRIVER_MAX_DOCUMENTS_PER_TRIP=6;
 Deno.serve(withCors(async(req)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});
  if(req.method!=='POST')return out(405,{error:'Ungültige Anfrage.'});
@@ -20,8 +25,11 @@ Deno.serve(withCors(async(req)=>{
   const body=await req.json();
   const {data:unit}=await db.from('business_units').select('id').eq('organization_id',profile.organization_id).eq('code',body.businessUnitCode).eq('active',true).maybeSingle();
   if(!unit)return out(403,{error:'Geschäftsbereich fehlt.'});
-  const {data:member}=await db.from('memberships').select('role').eq('user_id',user.id).eq('business_unit_id',unit.id).eq('active',true).maybeSingle();
-  if(!member||!['admin','office'].includes(member.role))return out(403,{error:'Keine Berechtigung für Dokumente.'});
+  const {data:member}=await db.from('memberships').select('role,driver_id').eq('user_id',user.id).eq('business_unit_id',unit.id).eq('active',true).maybeSingle();
+  const isDriver=member?.role==='driver';
+  if(!member||!(['admin','office'].includes(member.role)||isDriver))return out(403,{error:'Keine Berechtigung für Dokumente.'});
+  // Fahrer dürfen ausschließlich Transportnachweise (Foto/Unterschrift) zu eigenen, laufenden oder gerade beendeten Fahrten hochladen.
+  if(isDriver&&!DRIVER_ACTIONS.includes(body.action))return out(403,{error:'Keine Berechtigung für Dokumente.'});
   const storage=db.storage.from(DOCUMENT_BUCKET);
   async function customerAccess(customerId){
    const [{data:customer},{data:link}]=await Promise.all([
@@ -37,14 +45,26 @@ Deno.serve(withCors(async(req)=>{
    if(body.tripId){const {data:t}=await db.from('trips').select('id').eq('id',body.tripId).eq('customer_id',customerId).eq('business_unit_id',unit.id).maybeSingle();if(!t)throw new Error('Fahrt gehört nicht zu diesem Kunden und Geschäftsbereich.');}
    return {authorization_id:body.authorizationId||null,trip_id:body.tripId||null};
   }
+  async function driverTripCheck(input){
+   if(!member.driver_id)throw new Error('Kein Fahrerprofil zugeordnet.');
+   if(input.kind!=='transport_proof'||!DRIVER_MIME_TYPES.includes(input.mime_type))throw new Error('Fahrer können nur Fotos oder Unterschriften als Transportnachweis hochladen.');
+   if(!body.tripId)throw new Error('Transportnachweis einer konkreten Fahrt zuordnen.');
+   const {data:t}=await db.from('trips').select('id,customer_id,driver_id,status,completed_at').eq('id',body.tripId).eq('business_unit_id',unit.id).maybeSingle();
+   if(!t||t.driver_id!==member.driver_id||t.customer_id!==body.customerId)throw new Error('Diese Fahrt ist dir nicht zugeordnet.');
+   if(!DRIVER_TRIP_STATUSES.includes(t.status))throw new Error('Belege können ab „Angekommen“ bis kurz nach Fahrtende hochgeladen werden.');
+   if(t.status==='abgeschlossen'&&(!t.completed_at||Date.now()-Date.parse(t.completed_at)>DRIVER_UPLOAD_WINDOW_MS))throw new Error('Die Fahrt ist seit über 24 Stunden beendet. Beleg bitte im Büro abgeben.');
+   const {count}=await db.from('customer_documents').select('id',{count:'exact',head:true}).eq('trip_id',t.id).eq('created_by',user.id).in('status',['pending','ready']);
+   if(Number(count)>=DRIVER_MAX_DOCUMENTS_PER_TRIP)throw new Error('Für diese Fahrt sind bereits genug Belege hochgeladen.');
+  }
   if(body.action==='prepare'){
-   let input,assignments;try{input=validateDocumentInput(body);assignments=await links(body.customerId,input.kind)}catch(e){return out(400,{error:e.message})}
+   if(isDriver&&body.kind!=='transport_proof')return out(403,{error:'Keine Berechtigung für Dokumente.'});
+   let input,assignments;try{input=validateDocumentInput(body);if(isDriver)await driverTripCheck(input);assignments=await links(body.customerId,input.kind)}catch(e){return out(400,{error:e.message})}
    const id=crypto.randomUUID(),path=unit.id+'/'+id+'.'+DOCUMENT_TYPES[input.mime_type];
    const {error}=await db.from('customer_documents').insert({id,business_unit_id:unit.id,customer_id:body.customerId,...input,...assignments,storage_path:path,status:'pending',created_by:user.id});
    return error?out(400,{error:'Upload konnte nicht vorbereitet werden.'}):out(200,{ok:true,id,path,bucket:DOCUMENT_BUCKET});
   }
   const {data:document}=await db.from('customer_documents').select('*').eq('id',body.documentId).eq('business_unit_id',unit.id).maybeSingle();
-  if(!document||!await customerAccess(document.customer_id))return out(404,{error:'Dokument nicht gefunden.'});
+  if(!document||!await customerAccess(document.customer_id)||(isDriver&&document.created_by!==user.id))return out(404,{error:'Dokument nicht gefunden.'});
   if(body.action==='finalize'){
    if(document.status==='ready')return out(200,{ok:true,id:document.id});
    if(document.status!=='pending'||document.created_by!==user.id)return out(409,{error:'Dieser Upload kann nicht abgeschlossen werden.'});
