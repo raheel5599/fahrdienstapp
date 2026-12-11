@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { MapPin, Navigation } from 'lucide-react';
 import { loadActiveTaxiRides, loadTaxiLocations } from '../data/taxiLive.js';
@@ -25,7 +26,7 @@ export default function TaxiLiveOffice() {
     }
 
     setLocations(locationResult.ok ? locationResult.locations : []);
-    } catch(e){setError(e.message);}
+    } catch(e){setError(userMessage(e));}
   }
 
   useEffect(() => {

@@ -1,10 +1,11 @@
+import {userMessage} from '../lib/errors.js';
 import {supabase} from '../lib/supabase.js';
 import {APP_CONFIG} from '../config/app.js';
 import {zipSync,strToU8} from 'fflate';
 import {latin1} from '../../supabase/functions/_shared/dta302.js';
 async function invoke(body){
  const {data,error}=await supabase.functions.invoke('manage-dta302',{body:{businessUnitCode:APP_CONFIG.businessUnitCode,...body}});
- if(error){let message=error.message;try{message=(await error.context.json()).error||message}catch{}throw Error(message||'Kassenabrechnung nicht erreichbar. Backend-Funktion und Datenbankmigration prüfen.');}
+ if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message}catch{}throw Error(message||'Kassenabrechnung nicht erreichbar. Backend-Funktion und Datenbankmigration prüfen.');}
  if(data?.error)throw Error(data.error);
  return data;
 }

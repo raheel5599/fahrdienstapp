@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {APP_CONFIG} from '../config/app.js';
 import {supabase} from '../lib/supabase.js';
 
@@ -23,7 +24,7 @@ export async function loadContracts(){
 }
 async function invoke(body){
   const {data,error}=await supabase.functions.invoke('manage-contracts',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});
-  if(error){let message=error.message;try{message=(await error.context.json()).error||message;}catch{}return{ok:false,message:message||'Speichern fehlgeschlagen.'};}
+  if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message;}catch{}return{ok:false,message:message||'Speichern fehlgeschlagen.'};}
   if(data?.error)return{ok:false,message:data.error};
   return{ok:true,data};
 }

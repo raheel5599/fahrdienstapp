@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {rememberOfflineDriver,restoreOfflineDriver,forgetOfflineIdentity} from '../lib/driverOfflineStore.js';
 import React, { useEffect, useState, useRef } from 'react';
 import { APP_CONFIG, ROLES } from '../config/app.js';
@@ -220,7 +221,7 @@ export function useAuthSession() {
       redirectTo: window.location.origin
     });
     return error
-      ? { ok: false, message: error.message || 'Passwort-Link konnte nicht versendet werden.' }
+      ? { ok: false, message: userMessage(error,'Passwort-Link konnte nicht versendet werden.') }
       : { ok: true, message: 'Wir haben dir einen Link zum Zurücksetzen des Passworts gesendet.' };
   };
 
@@ -229,7 +230,7 @@ export function useAuthSession() {
     const next = String(password || '');
     if (next.length < 8) return { ok: false, message: 'Das neue Passwort muss mindestens 8 Zeichen haben.' };
     const { error } = await supabase.auth.updateUser({ password: next });
-    if (error) return { ok: false, message: error.message || 'Passwort konnte nicht geändert werden.' };
+    if (error) return { ok: false, message: userMessage(error,'Passwort konnte nicht geändert werden.') };
     setPasswordRecovery(false);
     return { ok: true };
   };

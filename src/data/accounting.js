@@ -1,7 +1,8 @@
+import {userMessage} from '../lib/errors.js';
 import {supabase} from '../lib/supabase.js';
 import {APP_CONFIG} from '../config/app.js';
 import {readPages} from './readPages.js';
-async function invoke(body){const {data,error}=await supabase.functions.invoke('manage-finance',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});if(error){let message=error.message;try{message=(await error.context.json()).error||message}catch{}return {ok:false,message}}return data?.error?{ok:false,message:data.error}:{ok:true,data}}
+async function invoke(body){const {data,error}=await supabase.functions.invoke('manage-finance',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message}catch{}return {ok:false,message}}return data?.error?{ok:false,message:data.error}:{ok:true,data}}
 export const recordAccountingEntry=input=>invoke({...input,action:'record_accounting_entry',confirmed:true});
 export const cancelAccountingEntry=(id,reason)=>invoke({action:'cancel_accounting_entry',confirmed:true,id,reason});
 export async function loadAccounting(){

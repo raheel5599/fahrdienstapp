@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React, { useState } from 'react';
 import { Car, CheckCircle2, Navigation, XCircle } from 'lucide-react';
 import { driverOfflineStore, driverScope } from '../lib/driverOfflineStore.js';
@@ -38,7 +39,7 @@ export default function TaxiLiveRide({ vehicle, user, disabled=false, shiftId, o
         if(!online&&scope){try{const r=await driverOfflineStore.read(scope);clear=taxiStatusAllowsOffline(r?.taxiStatus,shiftId)}catch{}}
         if(!alive)return;
         setLoaded(clear);
-        setMessage(clear?'Offline: zuletzt bestätigter Einsteigerstatus ist frei. Zugewiesene Aufträge können weiter dokumentiert werden.':e.message+' Bitte online erneut prüfen.');
+        setMessage(clear?'Offline: zuletzt bestätigter Einsteigerstatus ist frei. Zugewiesene Aufträge können weiter dokumentiert werden.':userMessage(e)+' Bitte online erneut prüfen.');
       }
     }
     load();return()=>{alive=false};
@@ -59,7 +60,7 @@ export default function TaxiLiveRide({ vehicle, user, disabled=false, shiftId, o
       const result=await service.start({source:'manual',pickupLat:p.latitude,pickupLng:p.longitude,destinationMode:mode,destinationAddress:destination});
       if(!result.ok)throw new Error(result.message);
       setRide(result.data.ride);
-    }catch(e){setLoaded(false);setMessage(e.message);}finally{setBusy(false);}
+    }catch(e){setLoaded(false);setMessage(userMessage(e));}finally{setBusy(false);}
   }
 
   async function saveDestination(value){
@@ -76,13 +77,13 @@ export default function TaxiLiveRide({ vehicle, user, disabled=false, shiftId, o
       const result=await service.finish({rideId:ride.id,destinationLat:p.latitude,destinationLng:p.longitude,destinationAddress:destination});
       if(!result.ok)throw new Error(result.message);
       await remember(false);setRide(null);setDestination('');setMode(DESTINATION_MODE.UNKNOWN);
-    }catch(e){setLoaded(false);setMessage(e.message);}finally{setBusy(false);}
+    }catch(e){setLoaded(false);setMessage(userMessage(e));}finally{setBusy(false);}
   }
 
   async function cancel(){
     setBusy(true);setMessage('');
-    let result;try{result=await service.cancel(ride.id)}catch(e){setLoaded(false);setMessage(e.message);setBusy(false);return;}
-    if(result.ok){try{await remember(false);setRide(null);setDestination('');setMode(DESTINATION_MODE.UNKNOWN)}catch(e){setLoaded(false);setMessage(e.message)}}
+    let result;try{result=await service.cancel(ride.id)}catch(e){setLoaded(false);setMessage(userMessage(e));setBusy(false);return;}
+    if(result.ok){try{await remember(false);setRide(null);setDestination('');setMode(DESTINATION_MODE.UNKNOWN)}catch(e){setLoaded(false);setMessage(userMessage(e))}}
     else {setLoaded(false);setMessage(result.message);}
     setBusy(false);
   }

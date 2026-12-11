@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import { APP_CONFIG, ROLES } from '../config/app.js';
 import { BACKEND_CONFIG, isRemoteBackendConfigured } from '../config/backend.js';
 import { supabase } from '../lib/supabase.js';
@@ -118,7 +119,7 @@ export async function authenticateDirectoryUser(email, password) {
 async function invokeAdmin(body) {
   if (!supabase) return { ok: false, message: 'Zentrale Benutzerverwaltung ist nicht verfügbar.' };
   const { data, error } = await supabase.functions.invoke('admin-users', { body });
-  if (error) return { ok: false, message: error.message || 'Benutzerverwaltung konnte nicht ausgeführt werden.' };
+  if (error) return { ok: false, message: userMessage(error,'Benutzerverwaltung konnte nicht ausgeführt werden.') };
   if (data?.error) return { ok: false, message: data.error };
   return { ok: true, data };
 }

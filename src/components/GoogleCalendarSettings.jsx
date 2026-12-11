@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React,{useEffect,useState} from 'react';
 import {CalendarDays,Link2,RefreshCw,Unlink} from 'lucide-react';
 import {requireSupabase} from '../lib/supabase.js';
@@ -18,7 +19,7 @@ export default function GoogleCalendarSettings({api=calendarRequest}){
   const [error,setError]=useState('');
   useEffect(()=>{
     let active=true;
-    api('status').then(result=>{if(active)setStatus(result);}).catch(e=>{if(active)setError(e.message);});
+    api('status').then(result=>{if(active)setStatus(result);}).catch(e=>{if(active)setError(userMessage(e));});
     return ()=>{active=false;};
   },[api]);
 
@@ -47,12 +48,12 @@ export default function GoogleCalendarSettings({api=calendarRequest}){
       });
       const result=await api('exchange',null,{code,verifier});
       setChoice(result);setCalendarId('');
-    }catch(e){setError(e.message);}finally{popup.close();setBusy(false);}
+    }catch(e){setError(userMessage(e));}finally{popup.close();setBusy(false);}
   }
   async function run(action){
     setBusy(true);setError('');
     try{setStatus(await api(action,calendarId.trim(),action==='select'?{ticket:choice.ticket}:{}));if(action==='select')setChoice(null);}
-    catch(e){setError(e.message);}
+    catch(e){setError(userMessage(e));}
     finally{setBusy(false);}
   }
   return <section className="panel calendar-settings" aria-label="Google Kalender">

@@ -1,9 +1,10 @@
+import {userMessage} from '../lib/errors.js';
 import React,{useMemo,useState} from 'react';
 import {financeReport,reportCategories,reportMonth,reportMoney} from '../lib/financeReports.js';
 const statusNames={open:'Offen',paid:'Bezahlt',cancelled:'Storniert'};
 export default function FinanceReports({data}){
  const [month,setMonth]=useState(reportMonth),[category,setCategory]=useState(''),[payer,setPayer]=useState(''),[page,setPage]=useState(0);
- const {report,error}=useMemo(()=>{if(data.loading||data.error)return {};try{return {report:financeReport(data,{month,category,payer})}}catch(e){return {error:e.message}}},[data,month,category,payer]);
+ const {report,error}=useMemo(()=>{if(data.loading||data.error)return {};try{return {report:financeReport(data,{month,category,payer})}}catch(e){return {error:userMessage(e)}}},[data,month,category,payer]);
  const maxPage=Math.max(0,Math.ceil((report?.rows.length||0)/50)-1),currentPage=Math.min(page,maxPage),rows=report?.rows.slice(currentPage*50,currentPage*50+50)||[];
  return <section className="batch-panel finance-report"><div className="batch-heading central-section-heading"><div><h2>Rechnungen & Kostenträger</h2><p>Rechnungsvolumen nach Ausstellungsmonat. Stornobelege zählen mit negativem Betrag im Monat ihrer Ausstellung; Original und Ersatzrechnung bleiben nachvollziehbar.</p></div><button className="secondary-button" disabled={data.loading} onClick={()=>data.refresh()}>Aktualisieren</button></div>
  <div className="form-grid panel central-filters"><label><span>Rechnungsmonat</span><input type="month" aria-label="Rechnungsmonat" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setPage(0)}}}/></label><label><span>Rechnungsart</span><select aria-label="Rechnungsart" value={category} onChange={e=>{setCategory(e.target.value);setPayer('');setPage(0)}}><option value="">Alle Rechnungsarten</option>{Object.entries(reportCategories).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label><label><span>Kostenträger</span><select aria-label="Kostenträger im Bericht" value={payer} onChange={e=>{setPayer(e.target.value);setPage(0)}}><option value="">Alle Kostenträger</option>{report?.payers.map(p=><option key={p.key} value={p.key}>{p.name}</option>)}</select></label></div>

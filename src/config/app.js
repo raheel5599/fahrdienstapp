@@ -4,7 +4,7 @@ export const APP_CONFIG = Object.freeze({
   name: 'TARIQ Zentrale',
   shortName: 'TARIQ Zentrale',
   domain: 'app.tariq-fahrdienst.de',
-  logoUrl: 'https://tariq-fahrdienst.de/assets/fahrdienst/logo-tariq-krankenfahrdienst-header.png?v=20260929-1715',
+  logoUrl: '/tariq-zentrale-logo.jpeg',
   productMode: 'taxi_and_medical_transport',
   businessUnitCode: 'fahrdienst',
   tripTypes: [...medicalTripTypes, ...taxiTripTypes],

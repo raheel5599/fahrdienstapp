@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {receiptLabels} from '../../supabase/functions/_shared/rideCategories.js';
 import React,{useState}from'react';import{Plus,ReceiptText,Save,X}from'lucide-react';import{createReceipt,cancelReceipt}from'../data/finance.js';import{renderReceipt}from'../lib/printFinanceDocuments.js';import DocumentPreview from './DocumentPreview.jsx';
 const euro=n=>Number(n||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
@@ -14,7 +15,7 @@ async function cancel(event){
   if(!result.ok)throw Error(result.message);
   setCancellation(null);
   await Promise.all([data.refresh(),onBillingRefresh?.()]);
- }catch(error){setCancelError(error.message);}
+ }catch(error){setCancelError(userMessage(error));}
  finally{setSaving(false);}
 }
 return <section><div className="module-toolbar"><div><h2>Quittungen</h2><p className="module-subtitle">Zahlungsbelege für Taxi-, Kurier-, Flughafen- und Krankenfahrten.</p></div><button className="primary-button" onClick={()=>setModal(true)}><Plus size={17}/> Quittung erstellen</button></div>

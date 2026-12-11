@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React,{useEffect,useState} from 'react';
 import {medicalBrand,taxiBrand} from '../../supabase/functions/_shared/rideCategories.js';
 import {loadCompanyProfile,saveCompanyProfile} from '../data/finance.js';
@@ -34,7 +35,7 @@ export default function BusinessSettings({loadProfile=loadCompanyProfile,savePro
    setProfiles({medical:{country:'Deutschland',...medical},taxi:{country:'Deutschland',...taxi}});
   }).catch(e=>{
    if(!alive)return;
-   setError(e.message);
+   setError(userMessage(e));
    setLoadFailed(true);
   }).finally(()=>{if(alive)setLoading(false)});
   return()=>{alive=false};
@@ -60,7 +61,7 @@ export default function BusinessSettings({loadProfile=loadCompanyProfile,savePro
    if(!result.ok)throw new Error(result.message);
    setMessage(brands[kind]+' gespeichert. Neue Belege übernehmen diese Angaben.');
   }catch(e){
-   setError(e.message||'Unternehmensdaten konnten nicht gespeichert werden.');
+   setError(userMessage(e,'Unternehmensdaten konnten nicht gespeichert werden.'));
   }finally{
    setSaving(false);
   }

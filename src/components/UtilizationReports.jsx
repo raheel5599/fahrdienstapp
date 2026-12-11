@@ -1,11 +1,12 @@
+import {userMessage} from '../lib/errors.js';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {loadUtilization} from '../data/utilization.js';
 import {berlinDay,utilizationReport,utilizationCsv,utilizationRange} from '../lib/utilization.js';
 import {shiftDuration} from '../lib/driverShifts.js';
 export default function UtilizationReports({load=loadUtilization}){
  const [month,setMonth]=useState(()=>berlinDay(new Date()).slice(0,7)),[day,setDay]=useState(''),[driver,setDriver]=useState(''),[vehicle,setVehicle]=useState(''),[view,setView]=useState('days'),[page,setPage]=useState(0),[data,setData]=useState(null),[busy,setBusy]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);const latest=useRef(0);
- useEffect(()=>{const seq=++latest.current;setBusy(true);setData(null);setError('');Promise.resolve().then(()=>load(month)).then(d=>{if(seq===latest.current)setData(d)}).catch(e=>{if(seq===latest.current)setError(e.message)}).finally(()=>{if(seq===latest.current)setBusy(false)});return()=>{latest.current++}},[load,month,revision]);
- const result=useMemo(()=>{if(!data||busy)return {};try{return {base:utilizationReport(data,{month}),report:utilizationReport(data,{month,day,driver,vehicle})}}catch(e){return {error:e.message}}},[data,busy,month,day,driver,vehicle]),r=result.report,rows=r?.[view]||[],maxPage=Math.max(0,Math.ceil(rows.length/50)-1),current=Math.min(page,maxPage);
+ useEffect(()=>{const seq=++latest.current;setBusy(true);setData(null);setError('');Promise.resolve().then(()=>load(month)).then(d=>{if(seq===latest.current)setData(d)}).catch(e=>{if(seq===latest.current)setError(userMessage(e))}).finally(()=>{if(seq===latest.current)setBusy(false)});return()=>{latest.current++}},[load,month,revision]);
+ const result=useMemo(()=>{if(!data||busy)return {};try{return {base:utilizationReport(data,{month}),report:utilizationReport(data,{month,day,driver,vehicle})}}catch(e){return {error:userMessage(e)}}},[data,busy,month,day,driver,vehicle]),r=result.report,rows=r?.[view]||[],maxPage=Math.max(0,Math.ceil(rows.length/50)-1),current=Math.min(page,maxPage);
  const choose=(setter,value)=>{setter(value);setPage(0)};
  function download(){const url=URL.createObjectURL(new Blob([utilizationCsv(rows)],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=`Auslastung-${day||month}-${view}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  let lastDay='';try{lastDay=new Date(Date.parse(utilizationRange(month).next+'T12:00Z')-86400000).toISOString().slice(0,10)}catch{}

@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import { APP_CONFIG } from '../config/app.js';
 import { requireSupabase, supabase } from '../lib/supabase.js';
 
@@ -5,7 +6,7 @@ async function invoke(body) {
   const { data, error } = await supabase.functions.invoke('manage-taxi-live', {
     body: { ...body, businessUnitCode: APP_CONFIG.businessUnitCode }
   });
-  if (error) return { ok: false, message: error.message || 'Live-Fahrt konnte nicht gespeichert werden.' };
+  if (error) return { ok: false, message: userMessage(error,'Live-Fahrt konnte nicht gespeichert werden.') };
   if (data?.error) return { ok: false, message: data.error };
   return { ok: true, data };
 }
@@ -23,11 +24,11 @@ export async function loadActiveTaxiRides(driverId) {
   if(driverId)query=query.eq('driver_id',driverId);
   const { data, error } = await query
     .eq('business_unit_id',unit).in('status', ['assigned','to_pickup','arrived','occupied']).order('started_at',{ascending:false});
-  return error ? {ok:false,message:error.message,rides:[]} : {ok:true,rides:(data||[]).filter(r=>!driverId||r.driver_id===driverId)};
+  return error ? {ok:false,message:userMessage(error),rides:[]} : {ok:true,rides:(data||[]).filter(r=>!driverId||r.driver_id===driverId)};
 }
 
 export async function loadTaxiLocations() {
   const unit=await taxiUnit();
   const { data, error } = await supabase.from('taxi_live_locations').select('*').eq('business_unit_id',unit);
-  return error ? {ok:false,message:error.message,locations:[]} : {ok:true,locations:data||[]};
+  return error ? {ok:false,message:userMessage(error),locations:[]} : {ok:true,locations:data||[]};
 }

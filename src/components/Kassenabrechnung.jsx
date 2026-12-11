@@ -1,3 +1,5 @@
+import {formatDate} from '../lib/format.js';
+import {userMessage} from '../lib/errors.js';
 import bkkRoutes from '../data/bkkTp5Routes.json';
 import {dta302MailRecipient,dta302TestMailAllowed} from '../../supabase/functions/_shared/dta302MailRoutes.js';
 import {downloadKksSample} from '../data/kksSample.js';
@@ -28,13 +30,13 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   try{const result=await api.inspect(id);if(gen===generation.current){setSnapshot(result);setRoute({...emptyRoute,...result.route});
     const eligibleIds=new Set(result.rows.filter(row=>!row.reason).map(row=>row.id));
     setSelections(drafts=>({...drafts,[id]:(drafts[id]||[]).filter(caseId=>eligibleIds.has(caseId))}));}}
-  catch(e){if(gen===generation.current)setError(e.message);}
+  catch(e){if(gen===generation.current)setError(userMessage(e));}
   finally{if(gen===generation.current)setBusy(false);}
  }
  useEffect(()=>{setInsurerId(initialInsurerId)},[initialInsurerId]);
  useEffect(()=>{refresh();return()=>{generation.current++}},[insurerId,api,dataVersion]);
- async function saveRoute(e){e.preventDefault();setBusy(true);setError('');try{await api.saveRoute(insurerId,route);await refresh();setNotice('Kassenanbindung gespeichert.');}catch(e){setError(e.message)}finally{setBusy(false)}}
- async function saveMetadata(e){e.preventDefault();setBusy(true);setError('');try{await api.saveMetadata(insurerId,target.id,target.metadata);setTarget(null);await refresh();setNotice('Zusatzangaben gespeichert. Rechnungsbeträge bleiben erhalten.');}catch(e){setError(e.message)}finally{setBusy(false)}}
+ async function saveRoute(e){e.preventDefault();setBusy(true);setError('');try{await api.saveRoute(insurerId,route);await refresh();setNotice('Kassenanbindung gespeichert.');}catch(e){setError(userMessage(e))}finally{setBusy(false)}}
+ async function saveMetadata(e){e.preventDefault();setBusy(true);setError('');try{await api.saveMetadata(insurerId,target.id,target.metadata);setTarget(null);await refresh();setNotice('Zusatzangaben gespeichert. Rechnungsbeträge bleiben erhalten.');}catch(e){setError(userMessage(e))}finally{setBusy(false)}}
  async function exportFiles(){
   if(!confirmed||!selected.length)return;
   setBusy(true);setError('');
@@ -50,12 +52,12 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
      await storePair(result.id);
      setNotice('Testexport erstellt und das ITSG-Dateipaar geschützt auf dem Server abgelegt.');
     } catch(e) {
-     setError(`Der Testexport ist gespeichert. Ablage unter „Versand & Rückmeldungen“ wiederholen. ${e.message}`);
+     setError(`Der Testexport ist gespeichert. Ablage unter „Versand & Rückmeldungen“ wiederholen. ${userMessage(e)}`);
     }
    }else{
     setNotice(`${result.count} Testdatei(en) erstellt und im Exportverlauf gespeichert. Noch nicht versandt.`);
    }
-  }catch(e){setError(e.message)}finally{setBusy(false)}
+  }catch(e){setError(userMessage(e))}finally{setBusy(false)}
  }
  async function createRealExport() {
   if(!snapshot.canCreateReal||!confirmed||selected.length!==1)return;
@@ -75,15 +77,15 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    try {
     await storePair(result.id,'real');
     setNotice('Echtlieferung geschützt abgelegt. Unter „Versand & Rückmeldungen“ kannst du den Versand freigeben.');
-   } catch(e) {setError(`Echtlieferung angelegt. Ablage im Verlauf wiederholen. ${e.message}`);}
-  } catch(e) {setError(e.message)}
+   } catch(e) {setError(`Echtlieferung angelegt. Ablage im Verlauf wiederholen. ${userMessage(e)}`);}
+  } catch(e) {setError(userMessage(e))}
   finally {setBusy(false)}
  }
- async function repeat(id){setBusy(true);setError('');try{download(await api.download(id));}catch(e){setError(e.message)}finally{setBusy(false)}}
+ async function repeat(id){setBusy(true);setError('');try{download(await api.download(id));}catch(e){setError(userMessage(e))}finally{setBusy(false)}}
  async function seal(id){
   setBusy(true);setError('');setNotice('');
   try{await downloadItsgTestPair(id);setNotice('Verschlüsseltes Testdateipaar heruntergeladen. Noch nicht versandt.');}
-  catch(e){setError(e.message)}finally{setBusy(false)}
+  catch(e){setError(userMessage(e))}finally{setBusy(false)}
  }
  async function storePair(id, mode='test') {
   const result=await requestItsgTestAction(id,mode==='real'?'real-store':'store');
@@ -94,7 +96,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   try {
    await storePair(id,mode);
    setNotice('ITSG-Dateipaar geschützt auf dem Server gespeichert.');
-  } catch(e) {setError(e.message)}
+  } catch(e) {setError(userMessage(e))}
   finally {setBusy(false)}
  }
  async function dispatchPair(id, send, mode='test') {
@@ -111,7 +113,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    setNotice(result.status==='submitted'
     ? 'IONOS hat die Lieferung zum Versand angenommen.'
     : 'Lieferung noch nicht versandt.');
-  } catch(e) {setError(e.message)}
+  } catch(e) {setError(userMessage(e))}
   finally {setBusy(false)}
  }
  async function testMailbox(id, action) {
@@ -123,7 +125,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
     : result.received
      ? 'Interne Testmail im Abrechnungspostfach gefunden.'
      : 'Interne Testmail bisher nicht im Posteingang gefunden.');
-  } catch(e) {setError(e.message)}
+  } catch(e) {setError(userMessage(e))}
   finally {setBusy(false)}
  }
  function field(key,value){setTarget(t=>({...t,metadata:{...t.metadata,[key]:value}}))}
@@ -175,7 +177,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
    <div className="batch-summary"><strong>{selected.length} ausgewählt</strong><span>{eligible.length} für Testexport bereit</span><span>{snapshot.rows.length-eligible.length} mit offenen Angaben</span></div>
    <div className="batch-toolbar"><label><input type="checkbox" checked={eligible.length>0&&selected.length===eligible.length} disabled={busy||!eligible.length||eligible.length>100} onChange={e=>{request.current=null;setSelection(e.target.checked?eligible.map(r=>r.id):[]);setConfirmed(false)}}/>Alle bereiten Rechnungen auswählen</label></div>
    <div className="batch-list">{snapshot.rows.map(row=><article className="batch-card dta-case" key={row.id}>
-    <label><input type="checkbox" aria-label={`Rechnung ${row.invoiceNumber||row.patient} auswählen`} checked={selection.includes(row.id)} disabled={busy||Boolean(row.reason)} onChange={e=>{request.current=null;setSelection(s=>e.target.checked?[...s,row.id]:s.filter(id=>id!==row.id));setConfirmed(false)}}/><span><b>{row.patient}</b><small>{row.invoiceNumber||'Rechnung noch erstellen'} · {row.date}</small><small>{row.from} → {row.to}</small><small>Fahrt {euro(row.grossAmount)} · Eigenanteil {euro(row.ownShareAmount)} · Kasse {euro(row.insurerAmount)}</small></span></label>
+    <label><input type="checkbox" aria-label={`Rechnung ${row.invoiceNumber||row.patient} auswählen`} checked={selection.includes(row.id)} disabled={busy||Boolean(row.reason)} onChange={e=>{request.current=null;setSelection(s=>e.target.checked?[...s,row.id]:s.filter(id=>id!==row.id));setConfirmed(false)}}/><span><b>{row.patient}</b><small>{row.invoiceNumber||'Rechnung noch erstellen'} · {formatDate(row.date)}</small><small>{row.from} → {row.to}</small><small>Fahrt {euro(row.grossAmount)} · Eigenanteil {euro(row.ownShareAmount)} · Kasse {euro(row.insurerAmount)}</small></span></label>
     <div className="dta-case-actions"><span className={row.reason?'batch-blocked':'dta-ready'}>{row.reason||'Für Testexport bereit'}</span><button className="secondary-button" disabled={busy} onClick={()=>{setError('');setTarget(structuredClone(row))}}>Angaben prüfen</button></div>
    </article>)}</div>
    {!snapshot.rows.length&&<p>Keine Kassenabrechnungsfälle für diese Krankenkasse vorhanden.</p>}
@@ -202,7 +204,7 @@ export default function Kassenabrechnung({insurers=[],contracts=[],api=dta302Api
   </>}
   {target&&<div className="modal-layer"><button className="modal-backdrop" disabled={busy} aria-label="Angaben schließen" onClick={()=>setTarget(null)}/><form role="dialog" aria-modal="true" aria-label="Zusatzangaben für Kassenabrechnung" className="modal-card compact-modal billing-check-modal dta-dialog" onSubmit={saveMetadata}>
    <div className="modal-head"><div><p className="eyebrow">§302 · ZUSATZANGABEN</p><h2>{target.patient}</h2></div><button type="button" className="icon-button" disabled={busy} aria-label="Schließen" onClick={()=>setTarget(null)}><X/></button></div>
-   <p>{target.invoiceNumber||'Rechnung noch erstellen'} · {target.date}</p><p className="billing-review-note">Angaben aus Karte, Verordnung und Genehmigung prüfen. BSNR/LANR 999999999 nur verwenden, wenn nicht vorhanden. Bei fehlender Versichertennummer oder Status wird die vollständige Patientenanschrift benötigt.</p>
+   <p>{target.invoiceNumber||'Rechnung noch erstellen'} · {formatDate(target.date)}</p><p className="billing-review-note">Angaben aus Karte, Verordnung und Genehmigung prüfen. BSNR/LANR 999999999 nur verwenden, wenn nicht vorhanden. Bei fehlender Versichertennummer oder Status wird die vollständige Patientenanschrift benötigt.</p>
    <div className="form-grid">{Object.entries(labels).map(([key,label])=><label key={key}><span>{label}</span><input type={key.endsWith('Date')?'date':'text'} value={target.metadata[key]||''} disabled={busy} onChange={e=>field(key,e.target.value)}/></label>)}
     <label><span>Zuzahlung dieser Fahrt</span><select value={target.metadata.copayCode} disabled={busy} onChange={e=>field('copayCode',e.target.value)}><option value="">Bitte bestätigen</option><option value="0">0 · Keine gesetzliche Zuzahlung</option><option value="1">1 · Zuzahlungsbefreit</option><option value="3">3 · Zuzahlungspflichtig</option></select></label>
     <label><span>Genehmigungsart</span><select value={target.metadata.approvalType} disabled={busy} onChange={e=>field('approvalType',e.target.value)}><option value="E1">E1 · Einzelfall</option><option value="E2">E2 · Langfristig</option></select></label>

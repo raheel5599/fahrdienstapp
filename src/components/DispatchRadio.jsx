@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {Mic, Radio, Volume2, VolumeX} from 'lucide-react';
 import {supabase} from '../lib/supabase.js';
@@ -7,7 +8,7 @@ const LIMIT_MS = 14500;
 
 async function radioRpc(client, action, unit, args = {}) {
   const {data, error} = await client.rpc('radio_' + action, {p_unit:unit, ...args});
-  if (error) throw Error(error.message);
+  if (error) throw Error(userMessage(error));
   return data;
 }
 
@@ -79,7 +80,7 @@ export default function DispatchRadio({user, client=supabase}) {
         if (connectedRef.current) setError('');
       }));
     rpc('contacts').then(rows => {if (active) setContacts(rows);})
-      .catch(e => {if (active) setError(e.message);});
+      .catch(e => {if (active) setError(userMessage(e));});
     function interrupt() {void stop();}
     function screenChanged() {if (document.hidden) interrupt();}
     window.addEventListener('blur', interrupt);
@@ -161,14 +162,14 @@ export default function DispatchRadio({user, client=supabase}) {
         tx.pending = sendAudio(tx.id,event.data.audio)
           .then(accepted => {if (!accepted) throw Error('Funkspruch beendet.');})
           .finally(() => {tx.waiting = false;});
-        tx.pending.catch(e => {if (transmission.current === tx) {setError(e.message); void stop();}});
+        tx.pending.catch(e => {if (transmission.current === tx) {setError(userMessage(e)); void stop();}});
       };
       tx.source.connect(tx.node);
       setSending('live');
       tx.timer = setTimeout(() => {setError('15 Sekunden erreicht. Für einen weiteren Funkspruch erneut drücken.'); void stop();}, LIMIT_MS);
     } catch (e) {
       if (transmission.current !== tx) return;
-      setError(e.name === 'NotAllowedError' ? 'Bitte Mikrofonzugriff erlauben.' : e.message);
+      setError(e.name === 'NotAllowedError' ? 'Bitte Mikrofonzugriff erlauben.' : userMessage(e));
       void stop();
     }
   }
@@ -179,7 +180,7 @@ export default function DispatchRadio({user, client=supabase}) {
       void audio.current?.suspend().catch(() => {});
       setListening(false);
     } else {
-      void enableAudio().catch(e => setError(e.message));
+      void enableAudio().catch(e => setError(userMessage(e)));
     }
   }
 

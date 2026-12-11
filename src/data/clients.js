@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import { APP_CONFIG } from '../config/app.js';
 import { supabase } from '../lib/supabase.js';
 
@@ -57,7 +58,7 @@ export async function loadClients(){
 async function invoke(body){
   const {data,error}=await supabase.functions.invoke('manage-customers',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});
   if(error){
-    let message=error.message;
+    let message=userMessage(error);
     try{message=(await error.context.json()).error||message;}catch{}
     return {ok:false,message:message||'Speichern fehlgeschlagen.'};
   }

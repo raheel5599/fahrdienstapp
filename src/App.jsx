@@ -53,7 +53,7 @@ const InvoiceManagement = lazy(() => import('./components/InvoiceManagement.jsx'
 const ReceiptManagement = lazy(() => import('./components/ReceiptManagement.jsx'));
 const BillingManagement = lazy(() => import('./components/BillingManagement.jsx'));
 
-const LOGO = APP_CONFIG.logoUrl;
+const LOGO = centralLogo;
 
 function ModuleLoading() {
   return <div className="module-loading" role="status" aria-live="polite"><span className="module-loading-spinner" aria-hidden="true" />Bereich wird geladen …</div>;

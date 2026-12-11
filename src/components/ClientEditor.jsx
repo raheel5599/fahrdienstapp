@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import PlacesAddressInput from './PlacesAddressInput.jsx';
 import React,{useState} from 'react';
 import {Building2,ShieldCheck,UserRound,X} from 'lucide-react';
@@ -42,7 +43,7 @@ export default function ClientEditor({client,onClose,onSaved}){
         fullName:company?form.companyName.trim():[form.firstName.trim(),form.lastName.trim()].join(' ')
       });
     }catch(e){
-      setError(e.message||'Stammdaten konnten nicht gespeichert werden.');
+      setError(userMessage(e,'Stammdaten konnten nicht gespeichert werden.'));
     }finally{
       setSaving(false);
     }

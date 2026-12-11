@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React, { useState } from 'react';
 import { CircleUserRound, Plus, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { createDriver, updateDriver, assignVehicle, releaseVehicle } from '../data/fleet.js';
@@ -6,7 +7,7 @@ const vehicleApi={assign:assignVehicle,release:releaseVehicle};
 export default function DriverManagement({ drivers, vehicles, loading, error, refresh,canEditDrivers=true,assignmentApi=vehicleApi }) {
   const [editor, setEditor] = useState(null);
   const [assignment,setAssignment]=useState(null),[assigning,setAssigning]=useState(false),[assignmentError,setAssignmentError]=useState('');
-  async function saveAssignment(e){e.preventDefault();setAssigning(true);setAssignmentError('');try{const vehicleId=new FormData(e.currentTarget).get('vehicleId');const r=vehicleId?await assignmentApi.assign(assignment.id,vehicleId):await assignmentApi.release(assignment.id);if(!r.ok)throw Error(r.message);setAssignment(null);setNotice('Fahrzeugzuordnung gespeichert.');await refresh()}catch(e){setAssignmentError(e.message)}finally{setAssigning(false)}}
+  async function saveAssignment(e){e.preventDefault();setAssigning(true);setAssignmentError('');try{const vehicleId=new FormData(e.currentTarget).get('vehicleId');const r=vehicleId?await assignmentApi.assign(assignment.id,vehicleId):await assignmentApi.release(assignment.id);if(!r.ok)throw Error(r.message);setAssignment(null);setNotice('Fahrzeugzuordnung gespeichert.');await refresh()}catch(e){setAssignmentError(userMessage(e))}finally{setAssigning(false)}}
   const [notice, setNotice] = useState('');
   const [saveError, setSaveError] = useState('');
 

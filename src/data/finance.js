@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {readPages,readByIds} from './readPages.js';
 import {APP_CONFIG} from '../config/app.js';
 import {supabase} from '../lib/supabase.js';
@@ -15,7 +16,7 @@ export async function loadFinance(){
  const invoiceItems=await readByIds(invoices.map(i=>i.id),ids=>supabase.from('invoice_items').select('*',{count:'exact'}).in('invoice_id',ids).order('sort_order').order('id'));
  return {unit:u,invoices,invoiceBalances:balances,patientBalances,reminderSettings,reminders,receipts,invoiceItems};
 }
-async function invoke(body){const {data,error}=await supabase.functions.invoke('manage-finance',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});if(error){let message=error.message;try{message=(await error.context.json()).error||message;}catch{}return{ok:false,message:message||'Speichern fehlgeschlagen.'};}if(data?.error)return{ok:false,message:data.error};return{ok:true,data};}
+async function invoke(body){const {data,error}=await supabase.functions.invoke('manage-finance',{body:{...body,businessUnitCode:APP_CONFIG.businessUnitCode}});if(error){let message=userMessage(error);try{message=(await error.context.json()).error||message;}catch{}return{ok:false,message:message||'Speichern fehlgeschlagen.'};}if(data?.error)return{ok:false,message:data.error};return{ok:true,data};}
 export const createInvoice=input=>invoke({action:'create_invoice',...input});
 export const setInvoiceStatus=(invoiceId,status)=>invoke({action:'set_invoice_status',invoiceId,status});
 export const createReceipt=input=>invoke({action:'create_receipt',...input});

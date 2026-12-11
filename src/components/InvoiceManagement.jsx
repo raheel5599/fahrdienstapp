@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import {companyInvoiceIssues} from '../lib/companyInvoiceCheck.js';
 import {prepareCompanyInvoice} from '../lib/companyInvoiceData.js';
 import ClientEditor from './ClientEditor.jsx';
@@ -26,7 +27,7 @@ function customerSaved(message,customer){
 }
 useEffect(()=>{if(pendingPreview){const invoice=data.invoices.find(x=>x.id===pendingPreview);if(invoice){setPreview(invoice);setPendingPreview(null);}}},[pendingPreview,data.invoices]);
 async function submit(e){e.preventDefault();setSaving(true);setError('');const f=Object.fromEntries(new FormData(e.currentTarget).entries());const r=await createInvoice({...f,payerType:f.payerType,items});setSaving(false);if(!r.ok){setError(r.message);return;}setModal(false);setPendingPreview(r.data?.id||null);setItems([{description:'Krankenfahrt',quantity:1,unit:'Fahrt',unitGross:'0',vatRate:'0'}]);await data.refresh();}
-async function status(e){e.preventDefault();setPaymentBusy(true);setError('');try{const r=await paymentApi(paymentTarget.id,'paid');if(!r.ok)throw Error(r.message);await Promise.all([data.refresh(),onBillingRefresh?.()]);setPaymentTarget(null);}catch(e){setError(e.message||'Zahlung konnte nicht erfasst werden.')}finally{setPaymentBusy(false)}}
+async function status(e){e.preventDefault();setPaymentBusy(true);setError('');try{const r=await paymentApi(paymentTarget.id,'paid');if(!r.ok)throw Error(r.message);await Promise.all([data.refresh(),onBillingRefresh?.()]);setPaymentTarget(null);}catch(e){setError(userMessage(e,'Zahlung konnte nicht erfasst werden.'))}finally{setPaymentBusy(false)}}
 async function corrected(result,mode){setCorrection(null);await Promise.all([data.refresh(),onBillingRefresh?.()]);setNotice(mode==='cancel'?'Stornobeleg erstellt. Verknüpfte Fahrten erneut unter Abrechnungen prüfen.':mode==='refund'?'Rückzahlung erfasst.':'Ersatzrechnung erstellt.');if(mode!=='refund')setPendingPreview(result.id||null);}
 const companyIds = new Set(availableClients.filter(client => client.customerType === 'company').map(client => client.id));
 const invoices=data.invoices.map(i=>({...i,...data.invoiceBalances?.find(b=>b.id===i.id),...data.patientBalances?.find(b=>b.id===i.id)}));
@@ -54,7 +55,7 @@ function CompanyInvoiceCheck({invoice, items}) {
     try {
       prepareCompanyInvoice(invoice, items);
     } catch (error) {
-      issues.push(error.message);
+      issues.push(userMessage(error));
     }
   }
 
@@ -65,7 +66,7 @@ function CompanyInvoiceCheck({invoice, items}) {
       const {downloadCompanyInvoice} = await import('../lib/companyInvoiceDownload.js');
       await downloadCompanyInvoice(invoice, items);
     } catch (error) {
-      setError(error.message || 'Die ZUGFeRD-Rechnung konnte nicht erstellt werden.');
+      setError(userMessage(error,'Die ZUGFeRD-Rechnung konnte nicht erstellt werden.'));
     } finally {
       setBusy(false);
     }

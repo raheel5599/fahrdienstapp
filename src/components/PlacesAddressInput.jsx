@@ -1,3 +1,4 @@
+import {userMessage} from '../lib/errors.js';
 import React, {useEffect,useId,useRef,useState} from 'react';
 
 async function requestPlaces(action, params, signal) {
@@ -23,7 +24,7 @@ export default function PlacesAddressInput({label,value,onChange,onSelect,disabl
       try{
         const data=await requestPlaces('autocomplete',{q:query,session:session.current},controller.signal);
         if(!controller.signal.aborted)setOptions(data.suggestions||[]);
-      }catch(e){if(!controller.signal.aborted)setError(e.message);}
+      }catch(e){if(!controller.signal.aborted)setError(userMessage(e));}
     },300);
     return ()=>{clearTimeout(timer);controller.abort();};
   },[query,disabled]);
@@ -50,7 +51,7 @@ export default function PlacesAddressInput({label,value,onChange,onSelect,disabl
         if(!data.street)throw Error('Straße bitte manuell ergänzen.');
         onSelect(data);
       }
-    }catch(e){if(!controller.signal.aborted)setError(e.message);}
+    }catch(e){if(!controller.signal.aborted)setError(userMessage(e));}
   }
   function close(){
     setQuery('');setOptions([]);setHighlight(-1);session.current='';
