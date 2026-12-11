@@ -1,8 +1,9 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2.117.2';
-const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
+import {withCors} from "../_shared/cors.ts";
+const headers={'Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
 const reply=(status:number,body:any)=>new Response(JSON.stringify(body),{status,headers});
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});if(req.method!=='POST')return reply(405,{error:'Nur POST ist erlaubt.'});
  try{
  const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -18,4 +19,4 @@ Deno.serve(async(req:Request)=>{
  else return reply(400,{error:'Unbekannte Nachrichtenaktion.'});
  const {data,error}=await db.rpc(name,params);return error?reply(409,{error:error.message}):reply(200,data);
  }catch{return reply(500,{error:'Nachrichten derzeit nicht erreichbar. Erneut versuchen.'})}
-});
+}));

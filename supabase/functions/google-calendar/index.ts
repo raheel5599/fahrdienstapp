@@ -2,7 +2,8 @@ import {createClient} from 'npm:@supabase/supabase-js@2.117.2';
 import {syncEvent,verifyCalendar} from './events.js';
 
 import {authorize,exchange,writable,open,seal,tokens} from './oauth.ts';
-const cors = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS'};
+import {withCors} from "../_shared/cors.ts";
+const cors = {'Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const reply = (status:number, body:unknown) => Response.json(body,{status,headers:cors});
 const encode = (data:Uint8Array) => btoa(String.fromCharCode(...data)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 const json64 = (value:unknown) => encode(new TextEncoder().encode(JSON.stringify(value)));
@@ -30,7 +31,7 @@ async function accessToken() {
   return cached.token;
 }
 
-Deno.serve(async req=>{
+Deno.serve(withCors(async req=>{
   if(req.method==='OPTIONS') return new Response(null,{headers:cors});
   if(req.method!=='POST') return reply(405,{error:'POST erforderlich.'});
   const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -110,4 +111,4 @@ Deno.serve(async req=>{
     try{email=credentials().client_email;}catch{/* Status remains readable before provisioning. */}
     return reply(200,{calendarId:link.data?.calendar_id||null,email,pending:queue.count||0,issue:failed.data?.last_error||null});
   }catch(e){return reply(400,{error:e instanceof Error?e.message:'Kalenderanfrage fehlgeschlagen.'});}
-});
+}));

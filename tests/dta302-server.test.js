@@ -14,7 +14,7 @@ function setup({role='admin',active=true,loggedIn=true,context=structuredClone(d
 }
 async function call(s,body,token='Bearer test'){
  const source=fs.readFileSync('supabase/functions/manage-dta302/index.ts','utf8').replace(/^import .*;\n/gm,'');const {code}=await transform(source,{loader:'ts'});let handle;
- new Function('Deno','createClient',...Object.keys(rules),code)({env:{get:()=> 'test'},serve:f=>handle=f},()=>s.db,...Object.values(rules));
+ new Function('Deno','createClient','withCors',...Object.keys(rules),code)({env:{get:()=> 'test'},serve:f=>handle=f},()=>s.db,handler=>handler,...Object.values(rules));
  const response=await handle(new Request('https://example.test',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({businessUnitCode:'fahrdienst',insurerId:insurer,...body})}));return {status:response.status,body:await response.json()};
 }
 const entries=async s=>[{id:s.context.records[0].billing.id,fingerprint:await rules.dtaFingerprint(s.context.records[0],s.context.route)}];

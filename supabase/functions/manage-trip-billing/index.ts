@@ -5,7 +5,8 @@ import {resolveContract,composeBillingPosition,defaultTreatment,tripServiceType}
 import {calculateTariff,invoiceTariffItems,tariffFingerprint} from "../_shared/tariffs.js";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
-const H={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+import {withCors} from "../_shared/cors.ts";
+const H={"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const out=(s:number,b:any)=>new Response(JSON.stringify(b),{status:s,headers:H});
 const cash=(v:any)=>Math.round((Math.max(0,Number(v)||0)+Number.EPSILON)*100)/100;
 async function validateOwnInvoice(db:any,unitId:string,org:string,c:any,trip:any){
@@ -22,7 +23,7 @@ async function validateOwnInvoice(db:any,unitId:string,org:string,c:any,trip:any
      if(!insuranceValidOn(insurance,trip.service_date)||own.amount!==cash(c.own_share_amount)||cash(c.insurer_amount)!==cash(c.gross_amount-own.amount))throw Error("Versicherung oder Eigenanteil geändert. Neu berechnen.");
    }
 }
-Deno.serve(async(req)=>{
+Deno.serve(withCors(async(req)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:H});
  const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  if(!url||!key)return out(500,{error:"Backend fehlt."});
@@ -198,4 +199,4 @@ Deno.serve(async(req)=>{
    return error?out(409,{error:error.message}):out(200,data);
  }
  return out(400,{error:"Unbekannte Aktion."});
-});
+}));

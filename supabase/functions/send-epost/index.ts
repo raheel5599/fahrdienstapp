@@ -2,9 +2,9 @@ import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { Buffer } from "node:buffer";
 import {invoicePdf,recipientLines} from "./invoicePdf.js";
 import {epostSettings,handOverInvoice} from "./webdav.js";
+import {withCors} from "../_shared/cors.ts";
 
 const headers={
- "Access-Control-Allow-Origin":"*",
  "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info",
  "Access-Control-Allow-Methods":"POST, OPTIONS",
  "Content-Type":"application/json","Cache-Control":"no-store"
@@ -13,7 +13,7 @@ const out=(status:number,body:unknown)=>new Response(JSON.stringify(body),{statu
 const fields="filename,status,message,updated_at";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers});
  if(req.method!=="POST")return out(405,{error:"POST erforderlich."});
  const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -80,4 +80,4 @@ Deno.serve(async(req:Request)=>{
   .eq("attempt_id",claimed.attempt_id).eq("status","sending").select(fields).maybeSingle();
  if(recordError||!recorded)return out(503,{error:"Der Versandstatus konnte nicht gespeichert werden. Vor einem weiteren Versuch bitte das E-POST-Journal prüfen."});
  return out(200,{dispatch:recorded});
-});
+}));

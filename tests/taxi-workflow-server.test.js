@@ -20,7 +20,7 @@ async function call(name,body,options={}){
  const q={select(){return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>(r[k]??null)===v);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},order(){return q},limit(){return q},maybeSingle(){single=true;return q},single(){single=true;return q},insert(v){insert=v;return q},update(v){writes.push({table,update:v});return q},then(resolve,reject){let rows=(records[table]||[]).filter(r=>filters.every(f=>f(r)));if(insert){writes.push({table,insert});rows=[{id:'new',...insert}]}return Promise.resolve({data:single?rows[0]||null:rows,error:null}).then(resolve,reject)}};return q}};
  const source=fs.readFileSync('supabase/functions/'+name+'/index.ts','utf8').replace(/^import .*;\n/gm,'');
  const {code}=await transform(source,{loader:'ts'});let handler;
- new Function('Deno','createClient',code)({env:{get:()=> 'test'},serve:f=>handler=f},()=>db);
+ new Function('Deno','createClient','withCors',code)({env:{get:()=> 'test'},serve:f=>handler=f},()=>db,handler=>handler);
  const response=await handler(new Request('https://test.invalid',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({businessUnitCode:'fahrdienst',...body})}));
  return{status:response.status,body:await response.json(),writes};
 }

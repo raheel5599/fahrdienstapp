@@ -1,13 +1,7 @@
 import centralLogo from '../public/tariq-zentrale-logo.jpeg?inline';
 import DispatchRadio from './components/DispatchRadio.jsx';
 import Messages from './components/Messages.jsx';
-import UtilizationReports from './components/UtilizationReports.jsx';
-import AccountingManagement from './components/AccountingManagement.jsx';
-import ShiftReports from './components/ShiftReports.jsx';
-import FinanceReports from './components/FinanceReports.jsx';
-import DocumentManagement from './components/DocumentManagement.jsx';
-import BusinessSettings from './components/BusinessSettings.jsx';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Activity, BadgeEuro, Bell, BookOpenCheck, Building2, Car,
   ChartNoAxesCombined, CheckCircle2, ChevronDown, CircleUserRound, Clock3,
@@ -19,19 +13,11 @@ import { APP_CONFIG, ROLES } from './config/app.js';
 import { NAV_PERMISSION, PERMISSIONS, ROLE_LABELS } from './auth/permissions.js';
 import { useAuthSession } from './auth/useAuthSession.js';
 import LoginScreen from './components/LoginScreen.jsx';
-import UserManagement from './components/UserManagement.jsx';
-import ClientManagement from './components/ClientManagement.jsx';
-import ScheduleManagement from './components/ScheduleManagement.jsx';
 import LiveDispatchBoard from './components/LiveDispatchBoard.jsx';
-import TripHistory from './components/TripHistory.jsx';
 import LiveDispatchModal from './components/LiveDispatchModal.jsx';
+// Fahrerportal bewusst nicht nachladen: Der Service Worker cacht nur die in index.html
+// verlinkten Dateien, und das Portal muss nach einem Update auch ohne Empfang starten.
 import DriverPortal from './components/DriverPortal.jsx';
-import DriverManagement from './components/DriverManagement.jsx';
-import VehicleManagement from './components/VehicleManagement.jsx';
-import ContractManagement from './components/ContractManagement.jsx';
-import InvoiceManagement from './components/InvoiceManagement.jsx';
-import ReceiptManagement from './components/ReceiptManagement.jsx';
-import BillingManagement from './components/BillingManagement.jsx';
 import { useFleetData } from './hooks/useFleetData.js';
 import { useClientData } from './hooks/useClientData.js';
 import { useScheduleData } from './hooks/useScheduleData.js';
@@ -49,7 +35,29 @@ import {
 } from './domain/trips.js';
 import { usePersistentState } from './lib/storage.js';
 
+// Bereiche fürs Büro werden erst beim Öffnen geladen (kleineres Start-Paket).
+const UtilizationReports = lazy(() => import('./components/UtilizationReports.jsx'));
+const AccountingManagement = lazy(() => import('./components/AccountingManagement.jsx'));
+const ShiftReports = lazy(() => import('./components/ShiftReports.jsx'));
+const FinanceReports = lazy(() => import('./components/FinanceReports.jsx'));
+const DocumentManagement = lazy(() => import('./components/DocumentManagement.jsx'));
+const BusinessSettings = lazy(() => import('./components/BusinessSettings.jsx'));
+const UserManagement = lazy(() => import('./components/UserManagement.jsx'));
+const ClientManagement = lazy(() => import('./components/ClientManagement.jsx'));
+const ScheduleManagement = lazy(() => import('./components/ScheduleManagement.jsx'));
+const TripHistory = lazy(() => import('./components/TripHistory.jsx'));
+const DriverManagement = lazy(() => import('./components/DriverManagement.jsx'));
+const VehicleManagement = lazy(() => import('./components/VehicleManagement.jsx'));
+const ContractManagement = lazy(() => import('./components/ContractManagement.jsx'));
+const InvoiceManagement = lazy(() => import('./components/InvoiceManagement.jsx'));
+const ReceiptManagement = lazy(() => import('./components/ReceiptManagement.jsx'));
+const BillingManagement = lazy(() => import('./components/BillingManagement.jsx'));
+
 const LOGO = APP_CONFIG.logoUrl;
+
+function ModuleLoading() {
+  return <div className="module-loading" role="status" aria-live="polite"><span className="module-loading-spinner" aria-hidden="true" />Bereich wird geladen …</div>;
+}
 
 const nav = [
   ['dashboard', 'Dashboard', Home],
@@ -234,6 +242,7 @@ function App() {
           </div>
 
           {can(PERMISSIONS.MESSAGES_USE) && <div hidden={active !== 'nachrichten'}><DispatchRadio user={user}/></div>}
+          <Suspense fallback={<ModuleLoading />}>
           {active === 'einstellungen' && can(PERMISSIONS.SETTINGS_MANAGE) ? (
             <BusinessSettings />
           ) : active === 'benutzer' && can(PERMISSIONS.USERS_MANAGE) ? (
@@ -280,6 +289,7 @@ function App() {
           ) : (
             <ModulePlaceholder active={active} onNewTrip={() => setDispatchOpen(true)} />
           )}
+          </Suspense>
         </section>
       </main>
 

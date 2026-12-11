@@ -4,14 +4,15 @@ import {normalizeProfile,loadIssuerSnapshot} from "../_shared/businessProfile.js
 import {resolveContract,tripServiceType} from "../_shared/contracts.js";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+import {withCors} from "../_shared/cors.ts";
 
-const h={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const h={"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const out=(s:number,b:any)=>new Response(JSON.stringify(b),{status:s,headers:h});
 const txt=(v:any,n=500)=>{const x=String(v??"").trim().slice(0,n);return x||null};
 const money=(v:any)=>Math.round((Number(v||0)+Number.EPSILON)*100)/100;
 const validVat=(v:any)=>[0,7,19].includes(Number(v))?Number(v):0;
 
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
   if(req.method==="OPTIONS")return new Response("ok",{headers:h});
   const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if(!url||!key)return out(500,{error:"Backend fehlt."});
@@ -232,4 +233,4 @@ Deno.serve(async(req:Request)=>{
   }
 
   return out(400,{error:"Unbekannte Aktion."});
-});
+}));

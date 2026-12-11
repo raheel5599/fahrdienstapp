@@ -1,8 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+import {withCors} from "../_shared/cors.ts";
 
 const headers={
-  "Access-Control-Allow-Origin":"*",
   "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods":"POST, OPTIONS",
   "Content-Type":"application/json"
@@ -14,7 +14,7 @@ function isoDay(d:Date){const day=d.getUTCDay();return day===0?7:day;}
 function ymd(d:Date){return d.toISOString().slice(0,10);}
 function parseDate(s:string){return new Date(s+"T00:00:00.000Z");}
 
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
   if(req.method==="OPTIONS") return new Response("ok",{headers});
   if(req.method!=="POST") return reply(405,{error:"Nur POST ist erlaubt."});
 
@@ -49,4 +49,4 @@ Deno.serve(async(req:Request)=>{
   const {data,error}=await db.rpc("manage_trip_series_schedule",{p_unit:unit.id,p_actor:user.id,p_action:action,p_series:body.seriesId||null,p_payload:body});
   if(error)return reply(400,{error:error.message||"Serienfahrt konnte nicht gespeichert werden."});
   return reply(200,data);
-});
+}));

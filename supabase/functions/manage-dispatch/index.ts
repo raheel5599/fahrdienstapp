@@ -4,9 +4,9 @@ import {calculateTariff} from "../_shared/tariffs.js";
 import {resolveContract,composeBillingPosition,defaultTreatment,tripServiceType} from "../_shared/contracts.js";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+import {withCors} from "../_shared/cors.ts";
 
 const headers={
-  "Access-Control-Allow-Origin":"*",
   "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods":"POST, OPTIONS",
   "Content-Type":"application/json"
@@ -27,7 +27,7 @@ const timeMinutes=(value:string)=>{
 const overlaps=(aStart:number,aDuration:number,bStart:number,bDuration:number,buffer=15)=>
   aStart < bStart+bDuration+buffer && bStart < aStart+aDuration+buffer;
 
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
   if(req.method==="OPTIONS") return new Response("ok",{headers});
   if(req.method!=="POST") return reply(405,{error:"Nur POST ist erlaubt."});
 
@@ -355,6 +355,4 @@ Deno.serve(async(req:Request)=>{
   }
 
   return reply(400,{error:"Unbekannte Aktion."});
-});
-
-
+}));

@@ -1,7 +1,8 @@
 import {dta302RealMailAllowed} from '../_shared/dta302MailRoutes.js';
 import {createClient} from 'npm:@supabase/supabase-js@2.117.2';
 import {createDta302,createDta302RealFile,inspectContext,normalizeRoute,metadataDefaults,dtaFingerprint,DTA_RELEASE} from '../_shared/dta302.js';
-const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
+import {withCors} from "../_shared/cors.ts";
+const headers={'Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
 const out=(status:number,value:any)=>new Response(JSON.stringify(value),{status,headers});
 const uuid=(s:any)=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 function exportResponse(run:any) {
@@ -11,7 +12,7 @@ function exportResponse(run:any) {
  }
  return {id:run.id,...createDta302(run.context_snapshot,{reference:run.first_reference,createdAt:run.created_at})};
 }
-Deno.serve(async req=>{
+Deno.serve(withCors(async req=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});
  if(req.method!=='POST')return out(405,{error:'POST erforderlich.'});
  try{
@@ -118,4 +119,4 @@ Deno.serve(async req=>{
   const run=await rpc('reserve_dta302_export',{...args,p_request:body.requestId,p_cases:body.entries.map((e:any)=>e.id),p_expected:exportContext});
   return out(200,real?{id:run.id,count:1,mode:'real'}:exportResponse(run));
  }catch(e){return out(409,{error:e instanceof Error?e.message:'Kassenabrechnung fehlgeschlagen.'});}
-});
+}));

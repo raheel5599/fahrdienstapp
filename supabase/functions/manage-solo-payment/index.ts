@@ -1,15 +1,15 @@
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { euroCents, sumupSolo } from "../_shared/sumupSolo.js";
+import {withCors} from "../_shared/cors.ts";
 
 const headers = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
 };
 const reply = (status: number, body: unknown) => Response.json(body, { status, headers });
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers });
   if (req.method !== "POST") return reply(405, { error: "Nur POST ist erlaubt." });
   const auth = req.headers.get("Authorization");
@@ -97,4 +97,4 @@ Deno.serve(async (req) => {
   } catch {
     return reply(503, { error: "Solo-Anfrage konnte nicht bestätigt werden. Vor einem weiteren Versuch den Status prüfen." });
   }
-});
+}));

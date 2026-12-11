@@ -25,9 +25,31 @@ function companyInvoiceEngine() {
   };
 }
 
+// Große Bibliotheken in eigene Dateien: Sie ändern sich selten und bleiben
+// deshalb bei App-Updates im Browser-Cache.
+const vendorChunks = {
+  'vendor-react': ['react', 'react-dom', 'scheduler'],
+  'vendor-supabase': ['@supabase/'],
+  'vendor-icons': ['lucide-react']
+};
+
 export default defineConfig({
   plugins: [react(), companyInvoiceEngine()],
   server: {
     host: '0.0.0.0'
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          const path = id.split('node_modules/').pop();
+          for (const [chunk, packages] of Object.entries(vendorChunks)) {
+            if (packages.some(name => path === name || path.startsWith(name.endsWith('/') ? name : `${name}/`))) return chunk;
+          }
+          return undefined;
+        }
+      }
+    }
   }
 });

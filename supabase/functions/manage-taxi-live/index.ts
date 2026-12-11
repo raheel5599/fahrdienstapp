@@ -1,8 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+import {withCors} from "../_shared/cors.ts";
 
 const headers={
-  "Access-Control-Allow-Origin":"*",
   "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods":"POST, OPTIONS",
   "Content-Type":"application/json"
@@ -11,7 +11,7 @@ const reply=(status:number,body:any)=>new Response(JSON.stringify(body),{status,
 const clean=(v:any,n=500)=>{const s=String(v??"").trim().slice(0,n);return s||null};
 const coord=(v:any,min:number,max:number)=>{const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?n:null};
 
-Deno.serve(async(req:Request)=>{
+Deno.serve(withCors(async(req:Request)=>{
   if(req.method==="OPTIONS")return new Response("ok",{headers});
   if(req.method!=="POST")return reply(405,{error:"Nur POST ist erlaubt."});
 
@@ -178,4 +178,4 @@ Deno.serve(async(req:Request)=>{
   }
 
   return reply(400,{error:"Unbekannte Aktion."});
-});
+}));
