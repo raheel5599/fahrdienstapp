@@ -18,6 +18,7 @@ import LiveDispatchModal from './components/LiveDispatchModal.jsx';
 // Fahrerportal bewusst nicht nachladen: Der Service Worker cacht nur die in index.html
 // verlinkten Dateien, und das Portal muss nach einem Update auch ohne Empfang starten.
 import DriverPortal from './components/DriverPortal.jsx';
+import TaskList from './components/TaskList.jsx';
 import { useFleetData } from './hooks/useFleetData.js';
 import { useClientData } from './hooks/useClientData.js';
 import { useScheduleData } from './hooks/useScheduleData.js';
@@ -95,6 +96,7 @@ function App() {
   const [financeTab, setFinanceTab] = useState('invoices');
   const [reportTab,setReportTab]=useState('finance');
   const [billingInitialView,setBillingInitialView]=useState('cases');
+  const [invoiceInitialView,setInvoiceInitialView]=useState('invoices');
   const [dispatchTab,setDispatchTab]=useState('live');
   const [active, setActive] = useState('dashboard');
   const [mobileNav, setMobileNav] = useState(false);
@@ -142,7 +144,13 @@ function App() {
   const user = session.user;
   const visibleNav = nav.filter(([id]) => can(NAV_PERMISSION[id]));
   const mobileTabs=[['dashboard','Start',Home],['disposition','Fahrten',Route],['kunden','Kunden',UsersRound],['nachrichten','Funk',MessageSquareText]].filter(([id])=>can(NAV_PERMISSION[id]));
-  const navigate=id=>{if(id==='disposition')setDispatchTab('live');setActive(id);setMobileNav(false);window.scrollTo({top:0,behavior:'instant'})};
+  const navigate=id=>{if(id==='rechnungen')setInvoiceInitialView('invoices');if(id==='disposition')setDispatchTab('live');setActive(id);setMobileNav(false);window.scrollTo({top:0,behavior:'instant'})};
+  // Sprung aus der Aufgabenliste: erst navigieren (setzt Standardansicht), dann gezielte Ansicht wählen.
+  const openTask=({page,view})=>{
+    navigate(page);
+    if(page==='abrechnung')setBillingInitialView(view||'cases');
+    if(page==='rechnungen'){setFinanceTab('invoices');setInvoiceInitialView(view||'invoices');}
+  };
   const todayLabel=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date());
 
   const updateTripStatus = (tripId, status) => {
@@ -252,7 +260,7 @@ function App() {
           ) : active === 'dokumente' && can(PERMISSIONS.DOCUMENTS_MANAGE) ? (
             <DocumentManagement clients={clientData.clients} trips={dispatchData.trips} />
           ) : active === 'rechnungen' && can(PERMISSIONS.INVOICES_MANAGE) ? (
-            <div><div className="module-tabs finance-tabs" aria-label="Finanzdokumente"><button className={financeTab==='invoices'?'active':''} onClick={()=>setFinanceTab('invoices')}>Rechnungen</button><button className={financeTab==='receipts'?'active':''} onClick={()=>setFinanceTab('receipts')}>Quittungen</button></div>{financeTab==='invoices'?<InvoiceManagement data={financeData} clients={clientData.clients} onClientsRefresh={clientData.refresh} canSendEpost={user.role===ROLES.ADMIN} contracts={contractData} billingCases={billingData.cases} onBillingRefresh={billingData.refresh} onOpenBilling={view=>{setBillingInitialView(view||'cases');setActive('abrechnung')}} />:<ReceiptManagement data={financeData} clients={clientData.clients} onBillingRefresh={billingData.refresh} />}</div>
+            <div><div className="module-tabs finance-tabs" aria-label="Finanzdokumente"><button className={financeTab==='invoices'?'active':''} onClick={()=>setFinanceTab('invoices')}>Rechnungen</button><button className={financeTab==='receipts'?'active':''} onClick={()=>setFinanceTab('receipts')}>Quittungen</button></div>{financeTab==='invoices'?<InvoiceManagement key={invoiceInitialView} initialView={invoiceInitialView} data={financeData} clients={clientData.clients} onClientsRefresh={clientData.refresh} canSendEpost={user.role===ROLES.ADMIN} contracts={contractData} billingCases={billingData.cases} onBillingRefresh={billingData.refresh} onOpenBilling={view=>{setBillingInitialView(view||'cases');setActive('abrechnung')}} />:<ReceiptManagement data={financeData} clients={clientData.clients} onBillingRefresh={billingData.refresh} />}</div>
           ) : active === 'abrechnung' && can(PERMISSIONS.BILLING_MANAGE) ? (
             <BillingManagement canSendEpost={user.role===ROLES.ADMIN} initialView={billingInitialView} data={billingData} financeData={financeData} onFinanceRefresh={financeData.refresh} clients={clientData.clients} trips={dispatchData.trips} />
           ) : active === 'kassen' && can(PERMISSIONS.CONTRACTS_MANAGE) ? (
@@ -280,12 +288,26 @@ function App() {
                 <LiveDispatchBoard data={dispatchData} drivers={drivers} vehicles={fleet.vehicles} onNew={date=>setDispatchOpen({date})} onEdit={id=>setDispatchOpen(id)}/>}
             </div>
           ) : active === 'dashboard' ? (
+            <>
+            <TaskList
+              can={can}
+              trips={dispatchData.trips}
+              billingCases={billingData.cases}
+              invoices={financeData.invoices}
+              vehicles={fleet.vehicles}
+              drivers={fleet.drivers}
+              clients={clientData.clients}
+              loading={dispatchData.loading||billingData.loading||financeData.loading}
+              incomplete={Boolean(dispatchData.error||billingData.error||financeData.error||clientData.error||fleet.error)}
+              onOpen={openTask}
+            />
             <LiveDispatchBoard
               data={dispatchData}
               summaryOnly
               vehicles={fleet.vehicles}
               onOpenDispatch={() => navigate('disposition')}
             />
+            </>
           ) : (
             <ModulePlaceholder active={active} onNewTrip={() => setDispatchOpen(true)} />
           )}
