@@ -12,6 +12,22 @@ async function unit(){
 }
 const round=v=>Math.round((Number(v||0)+Number.EPSILON)*100)/100;
 
+export async function loadCustomerCases(customerId) {
+  const u = await unit();
+  const cases = await readPages(() => supabase.from('trip_billing_cases')
+    .select('id,customer_id,payer_type',{count:'exact'}).eq('business_unit_id',u.id)
+    .eq('customer_id',customerId).eq('payer_type','insurer').order('id'));
+  return {cases};
+}
+
+export async function loadInvoiceLinks() {
+  const u = await unit();
+  const cases = await readPages(() => supabase.from('trip_billing_cases')
+    .select('id,last_cancelled_invoice_id',{count:'exact'}).eq('business_unit_id',u.id)
+    .not('last_cancelled_invoice_id','is',null).order('id'));
+  return {cases};
+}
+
 export async function loadBilling(){
   const u=await unit();
   const rows=await readPages(()=>supabase.from('trip_billing_cases').select('*',{count:'exact'}).eq('business_unit_id',u.id).order('created_at',{ascending:false}).order('id'));

@@ -1,3 +1,6 @@
+import {usePageData} from '../hooks/usePageData.js';
+import {loadSavedDestinations} from '../data/clients.js';
+const emptyDestinations = {destinations: []};
 import RecentDestinationSelect from './RecentDestinationSelect.jsx';
 import PlacesAddressInput from './PlacesAddressInput.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
@@ -56,7 +59,9 @@ export default function LiveDispatchModal({trip,initialDate,trips=[],clients,dri
   });
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
-  const customer=clients.find(c=>c.id===form.customerId);
+  const profile = clients.find(c=>c.id===form.customerId);
+  const saved = usePageData(profile && !profile.destinations ? profile.id : null, loadSavedDestinations, emptyDestinations);
+  const customer = profile && {...profile, destinations: profile.destinations ?? saved.destinations};
   const taxiTrip=isTaxiTrip(form.tripType);
   const selectedDriver=drivers.find(d=>d.id===form.driverId);
   const set=(key,value)=>setForm(v=>({...v,[key]:value}));
@@ -160,7 +165,7 @@ export default function LiveDispatchModal({trip,initialDate,trips=[],clients,dri
         {!taxiTrip&&<label><span>Abrechnung</span><select aria-label="Abrechnung" value={form.billingPayerType} onChange={e=>set('billingPayerType',e.target.value)} disabled={Boolean(trip)}><option value="auto">{form.customerId?'Nach hinterlegter Krankenversicherung':'Später prüfen'}</option><option value="insurer">Krankenkasse</option><option value="private">Privatfahrt</option></select></label>}
         {taxiTrip&&<p className="billing-review-note wide">Du kannst die Taxifahrt direkt kassieren oder nach Abschluss unter Abrechnung eine Rechnung erstellen. Für die Rechnung ist ein Kundenprofil erforderlich.</p>}
         {(taxiTrip||form.billingPayerType==='private')&&<><label><span>{taxiTrip?'Fahrpreis € je Fahrtrichtung':'Privatpreis € je Fahrtrichtung'}</span><input type="number" min="0.01" step="0.01" value={form.privatePrice} onChange={e=>set('privatePrice',e.target.value)} disabled={Boolean(trip)} placeholder="Optional, später prüfen"/></label><label><span>{taxiTrip?'MwSt. der Taxifahrt':'MwSt. Privatfahrt'}</span><select value={form.privateVatRate} onChange={e=>set('privateVatRate',e.target.value)} disabled={Boolean(trip)}><option value="0">0 %</option><option value="7">7 %</option><option value="19">19 %</option></select></label></>}
-        <RecentDestinationSelect customer={customer} address={form.toAddress} destinationId={form.destinationId} direction={form.direction} disabled={Boolean(trip)}
+        {saved.error && <p role="alert">{saved.error}</p>}<RecentDestinationSelect customer={customer} address={form.toAddress} destinationId={form.destinationId} direction={form.direction} disabled={Boolean(trip)}
           onSavedTarget={chooseDestination} onRecentTarget={address=>setForm(current=>({...current,destinationId:'',toAddress:address}))}/>
         <PlacesAddressInput label="Abholadresse" value={form.fromAddress} onChange={value=>set('fromAddress',value)} required disabled={Boolean(trip)}/>
         {!trip&&<div className="route-swap-row">

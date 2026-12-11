@@ -1,3 +1,6 @@
+import {usePageData} from './hooks/usePageData.js';
+import {loadDashboardCounts} from './data/dashboardCounts.js';
+import {berlinToday} from './lib/officeTasks.js';
 import centralLogo from '../public/tariq-zentrale-logo.jpeg?inline';
 import DispatchRadio from './components/DispatchRadio.jsx';
 import Messages from './components/Messages.jsx';
@@ -91,8 +94,14 @@ function StatusPill({ status }) {
   return <span className={`status-pill status-${status}`}><span className="dot" />{statusLabel[status] || status}</span>;
 }
 
+const emptyCounts = {counts: null};
+
 function App() {
-  const { session, loading, login, logout, can } = useAuthSession();
+  const auth = useAuthSession();
+  return <SessionApp key={auth.session?.user?.id ?? 'guest'} {...auth}/>;
+}
+
+function SessionApp({session, loading, login, logout, can}) {
   const [financeTab, setFinanceTab] = useState('invoices');
   const [reportTab,setReportTab]=useState('finance');
   const [billingInitialView,setBillingInitialView]=useState('cases');
@@ -111,12 +120,28 @@ function App() {
   },[mobileNav]);
   const isStaffSession = Boolean(session && session.user.role !== ROLES.DRIVER);
   const fleet = useFleetData(isStaffSession);
-  const clientData = useClientData(isStaffSession);
-  const scheduleData = useScheduleData(isStaffSession);
+  const page = isStaffSession && can(NAV_PERMISSION[active]) ? active : null;
+  const series = page === 'disposition' && dispatchTab === 'series' && can(PERMISSIONS.SCHEDULE_MANAGE);
+  const planning = series || (isStaffSession && dispatchOpen && can(PERMISSIONS.TRIPS_MANAGE));
+  const needsNames = ['dokumente','abrechnung','rechnungen'].includes(page)
+    || (page === 'disposition' && dispatchTab === 'history');
+  const clientScope = planning ? 'dispatch' : page === 'kunden' ? 'directory' : needsNames ? 'names' : null;
+  const clientData = useClientData(clientScope);
+  const scheduleData = useScheduleData(series);
   const dispatchData = useDispatchData(Boolean(session),session?.user?.id);
-  const contractData = useContractData(isStaffSession);
-  const financeData = useFinanceData(isStaffSession);
-  const billingData = useBillingData(isStaffSession);
+  const invoicesOpen = page === 'rechnungen' && financeTab === 'invoices';
+  const contractData = useContractData(page === 'kassen' || invoicesOpen);
+  const financeData = useFinanceData(page === 'abrechnung' || page === 'rechnungen'
+    || (page === 'berichte' && reportTab === 'finance'));
+  const billingData = useBillingData(page === 'abrechnung' || invoicesOpen ? page : null);
+  const today = berlinToday();
+  const dashboardScope = page === 'dashboard' && (dispatchData.unit || !dispatchData.loading) ? JSON.stringify({
+    today, billing: can(PERMISSIONS.BILLING_MANAGE), invoices: can(PERMISSIONS.INVOICES_MANAGE),
+    customers: can(PERMISSIONS.CUSTOMERS_MANAGE),
+    upcoming: [...new Set(dispatchData.trips.filter(t => t.customerId && t.date >= today
+      && [TRIP_STATUS.OPEN,TRIP_STATUS.PLANNED].includes(t.status)).map(t => t.customerId))].sort()
+  }) : null;
+  const dashboard = usePageData(dashboardScope, loadDashboardCounts, emptyCounts);
   const drivers = fleet.remote ? fleet.drivers : demoDrivers;
   const setDriverState = fleet.remote ? (() => {}) : setDemoDrivers;
   const activeTrips = session?.mode === 'supabase' ? [] : trips;
@@ -256,7 +281,7 @@ function App() {
           ) : active === 'benutzer' && can(PERMISSIONS.USERS_MANAGE) ? (
             <UserManagement drivers={drivers} currentUser={user} />
           ) : active === 'kunden' && can(PERMISSIONS.CUSTOMERS_MANAGE) ? (
-            <ClientManagement data={clientData} trips={dispatchData.trips} billing={can(PERMISSIONS.BILLING_MANAGE) ? billingData : null} />
+            <ClientManagement data={clientData} trips={dispatchData.trips} canReview={can(PERMISSIONS.BILLING_MANAGE)} />
           ) : active === 'dokumente' && can(PERMISSIONS.DOCUMENTS_MANAGE) ? (
             <DocumentManagement clients={clientData.clients} trips={dispatchData.trips} />
           ) : active === 'rechnungen' && can(PERMISSIONS.INVOICES_MANAGE) ? (
@@ -284,7 +309,7 @@ function App() {
               </div>
               {dispatchTab==='series' && can(PERMISSIONS.SCHEDULE_MANAGE) ?
                 <ScheduleManagement data={scheduleData} clients={clientData.clients}/> : dispatchTab==='history' ?
-                <TripHistory clients={clientData.clients} onRecorded={()=>Promise.all([dispatchData.refresh(),billingData.refresh()])}/> :
+                <TripHistory clients={clientData.clients} onRecorded={dispatchData.refresh}/> :
                 <LiveDispatchBoard data={dispatchData} drivers={drivers} vehicles={fleet.vehicles} onNew={date=>setDispatchOpen({date})} onEdit={id=>setDispatchOpen(id)}/>}
             </div>
           ) : active === 'dashboard' ? (
@@ -292,13 +317,11 @@ function App() {
             <TaskList
               can={can}
               trips={dispatchData.trips}
-              billingCases={billingData.cases}
-              invoices={financeData.invoices}
+              counts={dashboard.counts}
               vehicles={fleet.vehicles}
               drivers={fleet.drivers}
-              clients={clientData.clients}
-              loading={dispatchData.loading||billingData.loading||financeData.loading}
-              incomplete={Boolean(dispatchData.error||billingData.error||financeData.error||clientData.error||fleet.error)}
+              loading={dispatchData.loading||dashboard.loading}
+              incomplete={Boolean(dispatchData.error||dashboard.error||fleet.error)}
               onOpen={openTask}
             />
             <LiveDispatchBoard

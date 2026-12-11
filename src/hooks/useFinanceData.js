@@ -1,2 +1,7 @@
-import {useCallback,useEffect,useState} from 'react';import {loadFinance} from '../data/finance.js';import {supabase} from '../lib/supabase.js';
-export function useFinanceData(enabled=true){const[state,setState]=useState({loading:enabled,error:'',invoices:[],receipts:[],invoiceItems:[],unit:null});const refresh=useCallback(async()=>{if(!enabled||!supabase){setState(v=>({...v,loading:false}));return;}setState(v=>({...v,loading:true,error:''}));try{setState({...await loadFinance(),loading:false,error:''});}catch(e){setState(v=>({...v,loading:false,error:e?.message||'Finanzdokumente konnten nicht geladen werden.'}));}},[enabled]);useEffect(()=>{refresh();},[refresh]);return{...state,refresh};}
+import {loadFinance} from '../data/finance.js';
+import {usePageData} from './usePageData.js';
+
+const empty = {invoices:[],receipts:[],invoiceItems:[],unit:null};
+export function useFinanceData(scope) {
+  return usePageData(scope, loadFinance, empty);
+}

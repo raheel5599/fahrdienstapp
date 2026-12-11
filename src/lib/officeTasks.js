@@ -46,7 +46,7 @@ const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Da
  */
 export function buildOfficeTasks({
   can, permissions: P, trips = [], billingCases = [], invoices = [], vehicles = [], drivers = [], clients = [],
-  unreadMessages = null, now = new Date(), lateAfterMinutes = 15, expiryWarningDays = 30, authorizationWarningDays = 14,
+  counts, unreadMessages = null, now = new Date(), lateAfterMinutes = 15, expiryWarningDays = 30, authorizationWarningDays = 14,
   insurerOverdueDays = 45
 }) {
   const today = berlinToday(now);
@@ -80,38 +80,38 @@ export function buildOfficeTasks({
 
   if (can(P.BILLING_MANAGE)) {
     const openCase = c => !c.invoice_id && !['completed', 'invoiced'].includes(c.billing_status);
-    const insured = billingCases.filter(c => c.payer_type === 'insurer' && openCase(c));
-    const ready = insured.filter(c => c.billing_status === 'ready').length;
+    const insured = counts?.insured ?? billingCases.filter(c => c.payer_type === 'insurer' && openCase(c)).length;
+    const ready = counts?.ready ?? billingCases.filter(c => c.payer_type === 'insurer' && openCase(c) && c.billing_status === 'ready').length;
     add({
-      id: 'billing-insurer', group: 'Abrechnung', tone: TASK_TONES.WARN, count: insured.length,
-      title: `${plural(insured.length, 'Kassenfahrt', 'Kassenfahrten')} abrechnen`,
-      detail: [insured.length - ready && `${insured.length - ready} zu prüfen`, ready && `${ready} freigegeben`].filter(Boolean).join(' · '),
+      id: 'billing-insurer', group: 'Abrechnung', tone: TASK_TONES.WARN, count: insured,
+      title: `${plural(insured, 'Kassenfahrt', 'Kassenfahrten')} abrechnen`,
+      detail: [insured - ready && `${insured - ready} zu prüfen`, ready && `${ready} freigegeben`].filter(Boolean).join(' · '),
       action: { label: 'Prüfen', target: { page: 'abrechnung', view: 'cases' } }
     });
 
-    const privateOpen = billingCases.filter(c => c.payer_type === 'private' && openCase(c) && !c.receipt_id);
+    const privateOpen = counts?.privateOpen ?? billingCases.filter(c => c.payer_type === 'private' && openCase(c) && !c.receipt_id).length;
     add({
-      id: 'billing-private', group: 'Abrechnung', tone: TASK_TONES.INFO, count: privateOpen.length,
-      title: `${plural(privateOpen.length, 'Privatfahrt', 'Privatfahrten')} ohne Rechnung oder Quittung`,
+      id: 'billing-private', group: 'Abrechnung', tone: TASK_TONES.INFO, count: privateOpen,
+      title: `${plural(privateOpen, 'Privatfahrt', 'Privatfahrten')} ohne Rechnung oder Quittung`,
       detail: 'Abgeschlossene Fahrten, die noch berechnet werden müssen',
       action: { label: 'Abrechnen', target: { page: 'abrechnung', view: 'private' } }
     });
 
-    const insurerOverdue = invoices.filter(i => i.document_type === 'invoice' && i.payer_type === 'insurer' && i.status === 'open'
-      && i.issue_date && daysBetween(i.issue_date, today) > insurerOverdueDays);
+    const insurerOverdue = counts?.insurerOverdue ?? invoices.filter(i => i.document_type === 'invoice' && i.payer_type === 'insurer' && i.status === 'open'
+      && i.issue_date && daysBetween(i.issue_date, today) > insurerOverdueDays).length;
     add({
-      id: 'invoices-insurer-overdue', group: 'Abrechnung', tone: TASK_TONES.WARN, count: insurerOverdue.length,
-      title: `${plural(insurerOverdue.length, 'Kassenrechnung', 'Kassenrechnungen')} seit über ${insurerOverdueDays} Tagen offen`,
+      id: 'invoices-insurer-overdue', group: 'Abrechnung', tone: TASK_TONES.WARN, count: insurerOverdue,
+      title: `${plural(insurerOverdue, 'Kassenrechnung', 'Kassenrechnungen')} seit über ${insurerOverdueDays} Tagen offen`,
       detail: 'Zahlungseingang prüfen oder bei der Kasse nachfragen',
       action: { label: 'Ansehen', target: { page: 'abrechnung', view: 'issued' } }
     });
   }
 
   if (can(P.INVOICES_MANAGE)) {
-    const overdue = invoices.filter(i => ownShareInvoice(i) && i.status === 'open' && Number(i.gross_total) > 0 && i.due_date && i.due_date < today);
+    const overdue = counts?.ownOverdue ?? invoices.filter(i => ownShareInvoice(i) && i.status === 'open' && Number(i.gross_total) > 0 && i.due_date && i.due_date < today).length;
     add({
-      id: 'invoices-own-share-overdue', group: 'Rechnungen', tone: TASK_TONES.WARN, count: overdue.length,
-      title: `${plural(overdue.length, 'Eigenanteilsrechnung', 'Eigenanteilsrechnungen')} überfällig`,
+      id: 'invoices-own-share-overdue', group: 'Rechnungen', tone: TASK_TONES.WARN, count: overdue,
+      title: `${plural(overdue, 'Eigenanteilsrechnung', 'Eigenanteilsrechnungen')} überfällig`,
       detail: 'Zahlung prüfen oder Erinnerung vorbereiten',
       action: { label: 'Erinnern', target: { page: 'rechnungen', view: 'reminders' } }
     });
@@ -120,8 +120,8 @@ export function buildOfficeTasks({
   if (can(P.CUSTOMERS_MANAGE)) {
     const upcomingCustomers = new Set(trips.filter(t => t.date >= today && ACTIVE_TRIP.includes(t.status)).map(t => t.customerId));
     const limit = addDays(today, authorizationWarningDays);
-    let expiring = 0, expired = 0;
-    for (const client of clients) {
+    let expiring = counts?.expiring ?? 0, expired = counts?.expired ?? 0;
+    for (const client of counts ? [] : clients) {
       if (client.active === false) continue;
       for (const auth of client.authorizations || []) {
         if (!auth.valid_until || auth.archived_at || auth.active === false) continue;

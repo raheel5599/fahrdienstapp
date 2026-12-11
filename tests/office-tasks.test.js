@@ -131,3 +131,21 @@ test('urgent tasks come first', () => {
   });
   assert.deepEqual(tasks.map(t => t.tone), ['danger', 'warn', 'info']);
 });
+
+test('dashboard counts preserve the tasks and links without transferring individual records', () => {
+  const full = build({
+    billingCases: [
+      {payer_type:'insurer',billing_status:'ready'},
+      {payer_type:'insurer',billing_status:'review'},
+      {payer_type:'private',billing_status:'review'}
+    ],
+    invoices: [
+      {payer_type:'insurer',document_type:'invoice',status:'open',issue_date:'2026-09-01'},
+      {payer_type:'private',document_type:'invoice',status:'open',own_share_case_id:'a',gross_total:5,due_date:'2026-11-01'}
+    ],
+    clients: [{id:'a',authorizations:[{valid_until:tomorrow}]}]
+  });
+  const counts = {insured:2, ready:1, privateOpen:1, insurerOverdue:1, ownOverdue:1, expiring:1, expired:0};
+  assert.deepEqual(build({counts}),full);
+  assert.deepEqual(build({counts,can:()=>false}),[]);
+});

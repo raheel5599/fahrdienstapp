@@ -37,7 +37,7 @@ function useUnreadMessages(enabled) {
 /**
  * Was ist heute zu tun? Jede Zeile führt per Klick direkt an die richtige Stelle.
  */
-export default function TaskList({ can, trips, billingCases, invoices, vehicles, drivers, clients, loading = false, incomplete = false, onOpen, unreadMessages: unreadOverride, now }) {
+export default function TaskList({ can, counts, trips, billingCases, invoices, vehicles, drivers, clients, loading = false, incomplete = false, onOpen, unreadMessages: unreadOverride, now }) {
   const unreadLoaded = useUnreadMessages(unreadOverride === undefined && isRemoteBackendConfigured && can(PERMISSIONS.MESSAGES_USE));
   const unreadMessages = unreadOverride === undefined ? unreadLoaded : unreadOverride;
   const [clock, setClock] = useState(() => now || new Date());
@@ -48,8 +48,8 @@ export default function TaskList({ can, trips, billingCases, invoices, vehicles,
   }, [now]);
 
   const tasks = useMemo(() => buildOfficeTasks({
-    can, permissions: PERMISSIONS, trips, billingCases, invoices, vehicles, drivers, clients, unreadMessages, now: now || clock
-  }), [can, trips, billingCases, invoices, vehicles, drivers, clients, unreadMessages, now, clock]);
+    can, counts, permissions: PERMISSIONS, trips, billingCases, invoices, vehicles, drivers, clients, unreadMessages, now: now || clock
+  }), [can, counts, trips, billingCases, invoices, vehicles, drivers, clients, unreadMessages, now, clock]);
 
   const urgent = tasks.filter(task => task.tone === 'danger').length;
 

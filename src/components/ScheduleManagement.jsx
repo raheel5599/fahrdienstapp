@@ -1,3 +1,6 @@
+import {usePageData} from '../hooks/usePageData.js';
+import {loadSavedDestinations} from '../data/clients.js';
+const emptyDestinations = {destinations: []};
 import RecentDestinationSelect from './RecentDestinationSelect.jsx';
 import React,{useMemo,useState} from 'react';
 import {CalendarDays,PauseCircle,PlayCircle,Plus,Repeat2,Route,ShieldCheck,X} from 'lucide-react';
@@ -99,7 +102,9 @@ function SeriesEditor({item,clients,onClose,onSaved,onError}){
     active:item?.active??true
   });
   const [saving,setSaving]=useState(false);
-  const customer=clients.find(c=>c.id===form.customerId);
+  const profile = clients.find(c=>c.id===form.customerId);
+  const saved = usePageData(profile && !profile.destinations ? profile.id : null, loadSavedDestinations, emptyDestinations);
+  const customer = profile && {...profile, destinations: profile.destinations ?? saved.destinations};
   const set=(key,value)=>setForm(v=>({...v,[key]:value}));
 
   function chooseCustomer(id){
@@ -133,7 +138,7 @@ function SeriesEditor({item,clients,onClose,onSaved,onError}){
         <label><span>Kunde</span><select value={form.customerId} onChange={e=>chooseCustomer(e.target.value)} required><option value="">Kunde auswählen</option>{clients.map(c=><option key={c.id} value={c.id}>{c.fullName}{c.isRegular?' · Stammkunde':''}</option>)}</select></label>
         <label><span>Name der Serie</span><input value={form.name} onChange={e=>set('name',e.target.value)} placeholder="z. B. Dialyse Mo/Mi/Fr" required/></label>
         <label><span>Fahrtart</span><select aria-label="Fahrtart" value={form.tripType} onChange={e=>set('tripType',e.target.value)}><RideTypeOptions current={form.tripType}/></select></label>
-        <RecentDestinationSelect customer={customer} address={form.destinationAddress} destinationId={form.destinationId}
+        {saved.error && <p role="alert">{saved.error}</p>}<RecentDestinationSelect customer={customer} address={form.destinationAddress} destinationId={form.destinationId}
           onSavedTarget={chooseDestination} onRecentTarget={address=>setForm(current=>({...current,destinationId:'',destinationAddress:address}))}/>
         <label className="wide"><span>Abholadresse</span><input value={form.originAddress} onChange={e=>set('originAddress',e.target.value)} required/></label>
         <label className="wide"><span>Zieladresse</span><input value={form.destinationAddress} onChange={e=>setForm(current=>({...current,destinationAddress:e.target.value,destinationId:''}))} required/></label>
